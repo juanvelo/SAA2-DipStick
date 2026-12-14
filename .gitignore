@@ -1,0 +1,8 @@
+# Build artifacts and release binaries
+build/
+releases/
+*.o
+*.elf
+*.bin
+*.map
+*.hex

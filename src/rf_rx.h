@@ -1,0 +1,86 @@
+/**
+  * @file     rf_rx.h
+  * @brief    Receptor RF dual-sintetizador (Si5351A < 140 MHz, ADF4350 >= 140 MHz)
+  *           con IF 12 kHz + ADC1 en PA0 + DMA1_Ch1 + demodulacion I/Q.
+  */
+
+#ifndef __RF_RX_H
+#define __RF_RX_H
+
+#include <stdint.h>
+
+#define RF_RX_IF_FREQ_HZ        12000UL
+#define RF_RX_ADF_CROSSOVER_HZ  140000000UL
+
+typedef enum
+{
+  RF_PATH_REFL = 0,       /* Reflexion en Puerto 1 SMA (PA8=1, PA9=0, PC13=0, PC14=0) */
+  RF_PATH_ECAL_OPEN,      /* Referencia interna OPEN   (PA8=1, PA9=0, PC13=0, PC14=1) */
+  RF_PATH_ECAL_LOAD,      /* Referencia interna 50 ohm (PA8=1, PA9=0, PC13=1, PC14=0) */
+  RF_PATH_ECAL_SHORT,     /* Referencia interna SHORT  (PA8=1, PA9=0, PC13=1, PC14=1) */
+  RF_PATH_THRU            /* Puerto 2 THRU             (PA8=0, PA9=1, PC13=0, PC14=0) */
+} rf_rx_path_t;
+
+typedef struct
+{
+  uint16_t iq_mag;        /* Amplitud pico coherente a 12 kHz (cuentas ADC, 0..2048) */
+  uint16_t adc_pp;        /* Amplitud pico-a-pico cruda en PA0 (max - min, 0..4095)  */
+  uint16_t adc_dc;        /* Nivel DC promedio en PA0 (esperado ~2048)               */
+} rf_rx_result_t;
+
+typedef struct
+{
+  float    re;            /* Parte real de M = Z_refl / Z_ref (coherente en fase)    */
+  float    im;            /* Parte imaginaria de M = Z_refl / Z_ref                  */
+  uint16_t ref_mag;       /* Amplitud I/Q de la referencia interna ECAL_OPEN         */
+  uint16_t refl_mag;      /* Amplitud I/Q de la reflexion en Puerto 1 (REFL)         */
+} rf_rx_s11_t;
+
+/**
+  * @brief  Inicializa switches RF, BBGAIN (PB15/PB14), ADC1 (PA0) calibrado,
+  *         DMA1_Ch1, tabla sen/cos de 12 kHz, ADF4350 TX/RX y Si5351A.
+  * @retval 1 si el Si5351A respondio ACK, 0 si hubo NACK.
+  */
+uint8_t rf_rx_init(void);
+
+/**
+  * @brief  Selecciona la ruta de los switches de medicion (REFL, ECAL, THRU).
+  *         No altera PA5/PA10 (manejados automaticamente por rf_rx_set_freq).
+  */
+void rf_rx_set_path(rf_rx_path_t path);
+
+/**
+  * @brief  Ajusta manualmente la ganancia de banda base (0..3 -> PB15=bit0, PB14=bit1).
+  */
+void rf_rx_set_gain(uint8_t gain);
+
+/**
+  * @brief  Sintoniza automaticamente Si5351A (< 140 MHz) o ADF4350 (>= 140 MHz)
+  *         con TX = freq_hz y LO = freq_hz + 12 kHz, conmutando PA5/PA10,
+  *         apagando el sintetizador inactivo y ajustando BBGAIN segun banda.
+  * @retval 1 si la comunicacion fue exitosa (ACK en Si5351A), 0 si hubo error I2C.
+  */
+uint8_t rf_rx_set_freq(uint32_t freq_hz);
+
+/**
+  * @brief  Devuelve 1 si actualmente esta activo el ADF4350 (>= 140 MHz), 0 si Si5351A.
+  */
+uint8_t rf_rx_is_adf_active(void);
+
+/**
+  * @brief  Captura muestras de la senal IF (12 kHz) en PA0 por ADC1+DMA1_Ch1 y calcula
+  *         la magnitud I/Q coherente, el pico-a-pico crudo y el nivel DC.
+  */
+void rf_rx_measure(rf_rx_result_t *out, uint8_t averages);
+
+/**
+  * @brief  Mide la reflexion compleja S11 cruda (M = Z_refl / Z_ref) manteniendo
+  *         coherencia exacta de fase de la IF (12 kHz) mediante DMA1_Ch1 circular
+  *         continuo en ping-pong (2 x 125 muestras = 4 ciclos exactos por mitad)
+  *         entre RF_PATH_ECAL_OPEN y RF_PATH_REFL.
+  * @param  out       Vector complejo M promediado y amplitudes de diagnostico.
+  * @param  averages  Numero de pares coherentes (REF+REFL) a promediar (>= 1).
+  */
+void rf_rx_measure_s11(rf_rx_s11_t *out, uint8_t averages);
+
+#endif /* __RF_RX_H */

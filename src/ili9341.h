@@ -8,8 +8,13 @@
 
 #include <stdint.h>
 
+#ifdef TARGET_SAA2N
+#define LCD_WIDTH          480U
+#define LCD_HEIGHT         320U
+#else
 #define LCD_WIDTH          320U
 #define LCD_HEIGHT         240U
+#endif
 
 /* Colores RGB565 */
 #define RGB565_BLACK       0x0000U

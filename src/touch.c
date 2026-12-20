@@ -1,7 +1,7 @@
 /**
   * @file     touch.c
   * @brief    Driver XPT2046 sobre SPI1 compartido (937.5 kHz) con filtro de mediana
-  *           de 5 muestras, verificacion de presion Z1/Z2 y mapeo a 320x240 (180°).
+  *           de 5 muestras, verificacion de presion Z1/Z2 y mapeo a pantalla (180 deg).
   */
 
 #include "touch.h"
@@ -235,15 +235,16 @@ uint8_t touch_read(touch_point_t *out)
   int32_t sy = ((ry - (int32_t)TOUCH_CAL_Y1) * ((int32_t)LCD_HEIGHT - 1 - 2 * TOUCH_CAL_MARGIN)) / dy_cal
                + (int32_t)TOUCH_CAL_MARGIN;
 
-  if (sx < 0)                  { sx = 0; }
-  if (sx >= (int32_t)LCD_WIDTH)  { sx = (int32_t)LCD_WIDTH - 1; }
-  if (sy < 0)                  { sy = 0; }
-  if (sy >= (int32_t)LCD_HEIGHT) { sy = (int32_t)LCD_HEIGHT - 1; }
-
 #if TOUCH_ROTATE_180
   sx = ((int32_t)LCD_WIDTH - 1)  - sx;
   sy = ((int32_t)LCD_HEIGHT - 1) - sy;
 #endif
+
+  /* Clamping final sobre el rango nativo de pantalla [0, LCD_WIDTH-1] x [0, LCD_HEIGHT-1] */
+  if (sx < 0)                    { sx = 0; }
+  if (sx >= (int32_t)LCD_WIDTH)  { sx = (int32_t)LCD_WIDTH - 1; }
+  if (sy < 0)                    { sy = 0; }
+  if (sy >= (int32_t)LCD_HEIGHT) { sy = (int32_t)LCD_HEIGHT - 1; }
 
   if (out != 0)
   {

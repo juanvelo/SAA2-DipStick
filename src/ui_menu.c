@@ -19,10 +19,17 @@ static uint16_t str_len_u16(const char *s)
   return n;
 }
 
+#ifdef TARGET_SAA2N
+#define DT_STATUS_TY        8U
+#else
+#define DT_STATUS_TY        6U
+#endif
+
 void ui_dt_heartbeat(uint8_t on)
 {
   const dt_theme_t *T = theme_current();
-  ili9341_fill_rect(311U, 7U, 6U, 6U, on ? T->good : T->border);
+  ili9341_fill_rect((uint16_t)(LCD_WIDTH - 9U), (uint16_t)((DT_STATUS_H - 6U) / 2U),
+                    6U, 6U, on ? T->good : T->border);
 }
 
 void ui_dt_status_bar(const char *title, const char *band_name, uint8_t cal_ok, uint8_t hold)
@@ -34,18 +41,18 @@ void ui_dt_status_bar(const char *title, const char *band_name, uint8_t cal_ok, 
 
   /* Insignia amarilla "DT" */
   ili9341_fill_rect(0U, 0U, 24U, (uint16_t)(DT_STATUS_H - 1U), T->accent);
-  ili9341_draw_string(4U, 6U, "DT", T->on_accent, T->accent, 1U);
+  ili9341_draw_string(4U, DT_STATUS_TY, "DT", T->on_accent, T->accent, 1U);
 
   /* Titulo */
   uint16_t title_end = 28U;
   if (title != 0)
   {
-    ili9341_draw_string(28U, 6U, title, T->accent_text, T->bg, 1U);
+    ili9341_draw_string(28U, DT_STATUS_TY, title, T->accent_text, T->bg, 1U);
     title_end = (uint16_t)(28U + str_len_u16(title) * 8U + 4U);
   }
 
-  /* Celdas alineadas desde la derecha (latido en x=311..316) */
-  uint16_t right = 307U;
+  /* Celdas alineadas desde la derecha (latido en x=LCD_WIDTH-9) */
+  uint16_t right = (uint16_t)(LCD_WIDTH - 13U);
   ili9341_fill_rect(right, 0U, 1U, (uint16_t)(DT_STATUS_H - 1U), T->border);
 
   /* CAL R0..R5 / CAL OK / NO CAL */
@@ -67,7 +74,7 @@ void ui_dt_status_bar(const char *title, const char *band_name, uint8_t cal_ok, 
   }
   uint16_t cal_w = (uint16_t)(str_len_u16(cal_str) * 8U + 8U);
   right = (uint16_t)(right - cal_w);
-  ili9341_draw_string((uint16_t)(right + 4U), 6U, cal_str,
+  ili9341_draw_string((uint16_t)(right + 4U), DT_STATUS_TY, cal_str,
                       cal_ok ? T->good : T->warn, T->bg, 1U);
   ili9341_fill_rect(right, 0U, 1U, (uint16_t)(DT_STATUS_H - 1U), T->border);
 
@@ -79,7 +86,7 @@ void ui_dt_status_bar(const char *title, const char *band_name, uint8_t cal_ok, 
     if (right > (uint16_t)(title_end + hw))
     {
       right = (uint16_t)(right - hw);
-      ili9341_draw_string((uint16_t)(right + 3U), 6U, hstr, T->warn, T->bg, 1U);
+      ili9341_draw_string((uint16_t)(right + 3U), DT_STATUS_TY, hstr, T->warn, T->bg, 1U);
       ili9341_fill_rect(right, 0U, 1U, (uint16_t)(DT_STATUS_H - 1U), T->border);
     }
   }
@@ -92,7 +99,7 @@ void ui_dt_status_bar(const char *title, const char *band_name, uint8_t cal_ok, 
     if (right > (uint16_t)(title_end + bw))
     {
       right = (uint16_t)(right - bw);
-      ili9341_draw_string((uint16_t)(right + 4U), 6U, band_name, T->strong, T->bg, 1U);
+      ili9341_draw_string((uint16_t)(right + 4U), DT_STATUS_TY, band_name, T->strong, T->bg, 1U);
       ili9341_fill_rect(right, 0U, 1U, (uint16_t)(DT_STATUS_H - 1U), T->border);
     }
   }
@@ -104,15 +111,16 @@ void ui_dt_soft_keys(const char *k0, const char *k1, const char *k2, const char 
 {
   const dt_theme_t *T = theme_current();
   const char *labels[4] = { k0, k1, k2, k3 };
+  const uint16_t cell_w = (uint16_t)(LCD_WIDTH / 4U);
 
   ili9341_fill_rect(0U, DT_KEYS_Y, LCD_WIDTH, DT_KEYS_H, T->bg);
   ili9341_fill_rect(0U, DT_KEYS_Y, LCD_WIDTH, 1U, T->accent);
 
   for (uint8_t i = 0U; i < 4U; i++)
   {
-    uint16_t x  = (uint16_t)(i * 80U);
+    uint16_t x  = (uint16_t)(i * cell_w);
     uint16_t bx = (uint16_t)(x + 2U);
-    uint16_t bw = 76U;
+    uint16_t bw = (uint16_t)(cell_w - 4U);
     uint16_t by = (uint16_t)(DT_KEYS_Y + 3U);
     uint16_t bh = (uint16_t)(DT_KEYS_H - 5U);
 
@@ -142,7 +150,8 @@ int8_t ui_dt_soft_key_at(uint16_t x, uint16_t y)
   {
     return -1;
   }
-  return (int8_t)(x / 80U);
+  int8_t k = (int8_t)(x / (LCD_WIDTH / 4U));
+  return (k > 3) ? 3 : k;
 }
 
 void ui_dt_soft_keys5(const char *k0, const char *k1, const char *k2,
@@ -150,15 +159,16 @@ void ui_dt_soft_keys5(const char *k0, const char *k1, const char *k2,
 {
   const dt_theme_t *T = theme_current();
   const char *labels[5] = { k0, k1, k2, k3, k4 };
+  const uint16_t cell_w = (uint16_t)(LCD_WIDTH / 5U);
 
   ili9341_fill_rect(0U, DT_KEYS_Y, LCD_WIDTH, DT_KEYS_H, T->bg);
   ili9341_fill_rect(0U, DT_KEYS_Y, LCD_WIDTH, 1U, T->accent);
 
   for (uint8_t i = 0U; i < 5U; i++)
   {
-    uint16_t x  = (uint16_t)(i * 64U);
+    uint16_t x  = (uint16_t)(i * cell_w);
     uint16_t bx = (uint16_t)(x + 2U);
-    uint16_t bw = 60U;
+    uint16_t bw = (uint16_t)(cell_w - 4U);
     uint16_t by = (uint16_t)(DT_KEYS_Y + 3U);
     uint16_t bh = (uint16_t)(DT_KEYS_H - 5U);
 
@@ -188,27 +198,37 @@ int8_t ui_dt_soft_key5_at(uint16_t x, uint16_t y)
   {
     return -1;
   }
-  return (int8_t)(x / 64U);
+  int8_t k = (int8_t)(x / (LCD_WIDTH / 5U));
+  return (k > 4) ? 4 : k;
 }
 
-/* ==================== Menu Principal (2 columnas x 4 filas) ==================== */
+/* ==================== Menu Principal (2 columnas x 5 filas) ==================== */
 
 uint8_t ui_menu_is_enabled(uint8_t idx)
 {
   return (idx < MENU_TOTAL_ITEMS) ? 1U : 0U;
 }
 
-#define MN_X0       4U
-#define MN_Y0       24U
-#define MN_TILE_W   154U
-#define MN_TILE_H   43U
-#define MN_GAP_X    4U
+#ifdef TARGET_SAA2N
+#define MN_X0       8U
+#define MN_Y0       28U
+#define MN_TILE_W   228U
+#define MN_TILE_H   47U
+#define MN_GAP_X    8U
 #define MN_GAP_Y    4U
+#else
+#define MN_X0       4U
+#define MN_Y0       23U
+#define MN_TILE_W   154U
+#define MN_TILE_H   35U
+#define MN_GAP_X    4U
+#define MN_GAP_Y    3U
+#endif
 
 void ui_menu_draw(uint8_t sel_idx, uint8_t band_idx, uint8_t cal_ok)
 {
   static const char *const m_nums[MENU_TOTAL_ITEMS] = {
-    "01", "02", "03", "04", "05", "06", "07", "08"
+    "01", "02", "03", "04", "05", "06", "07", "08", "09"
   };
   static const StrId m_title_ids[MENU_TOTAL_ITEMS] = {
     STR_MN_ANTENNA,
@@ -218,7 +238,8 @@ void ui_menu_draw(uint8_t sel_idx, uint8_t band_idx, uint8_t cal_ok)
     STR_MN_TUNE_MODE,
     STR_MN_CABLE,
     STR_MN_COAX_TEST,
-    STR_MN_SETTINGS
+    STR_MN_SETTINGS,
+    STR_MN_S21_FILTER
   };
 
   const dt_theme_t *T = theme_current();
@@ -249,8 +270,13 @@ void ui_menu_draw(uint8_t sel_idx, uint8_t band_idx, uint8_t cal_ok)
     uint16_t num_col = is_dim ? T->border : (is_sel ? T->accent_text : T->muted);
     uint16_t ttl_col = is_dim ? T->border : (is_sel ? T->accent_text : T->strong);
 
-    ili9341_draw_string((uint16_t)(tx + 8U),  (uint16_t)(ty + 6U),  m_nums[i],             num_col, bg, 1U);
-    ili9341_draw_string((uint16_t)(tx + 30U), (uint16_t)(ty + 6U),  TR(m_title_ids[i]),    ttl_col, bg, 1U);
+#ifdef TARGET_SAA2N
+    ili9341_draw_string((uint16_t)(tx + 10U), (uint16_t)(ty + 15U), m_nums[i],          num_col, bg, 2U);
+    ili9341_draw_string((uint16_t)(tx + 50U), (uint16_t)(ty + 10U), TR(m_title_ids[i]), ttl_col, bg, 1U);
+#else
+    ili9341_draw_string((uint16_t)(tx + 8U),  (uint16_t)(ty + 5U),  m_nums[i],          num_col, bg, 1U);
+    ili9341_draw_string((uint16_t)(tx + 28U), (uint16_t)(ty + 5U),  TR(m_title_ids[i]), ttl_col, bg, 1U);
+#endif
 
     const char *sub = "";
     uint16_t    sc  = T->muted;
@@ -288,11 +314,19 @@ void ui_menu_draw(uint8_t sel_idx, uint8_t band_idx, uint8_t cal_ok)
         sub = TR(STR_MN_SUB_SETTINGS);
         sc  = T->muted;
         break;
+      case MENU_S21_FILTER:
+        sub = TR(STR_MN_SUB_S21);
+        sc  = T->muted;
+        break;
       default:
         break;
     }
 
-    ili9341_draw_string((uint16_t)(tx + 30U), (uint16_t)(ty + 25U), sub, sc, bg, 1U);
+#ifdef TARGET_SAA2N
+    ili9341_draw_string((uint16_t)(tx + 50U), (uint16_t)(ty + 28U), sub, sc, bg, 1U);
+#else
+    ili9341_draw_string((uint16_t)(tx + 28U), (uint16_t)(ty + 20U), sub, sc, bg, 1U);
+#endif
   }
 
   ui_dt_soft_keys("  <  ", TR(STR_SK_BAND), "  >  ", TR(STR_SK_OPEN), 3U);
@@ -323,6 +357,16 @@ int8_t ui_menu_hit_tile(uint16_t x, uint16_t y)
 
 /* ==================== Selector de 24 Bandas ==================== */
 
+#ifdef TARGET_SAA2N
+#define BP_TABS_Y       28U
+#define BP_TABS_H       28U
+#define BP_GRID_Y       62U
+#define BP_CELL_W       228U
+#define BP_CELL_H       40U
+#define BP_CELL_GAP_X   8U
+#define BP_CELL_GAP_Y   5U
+#define BP_GRID_X0      8U
+#else
 #define BP_TABS_Y       22U
 #define BP_TABS_H       22U
 #define BP_GRID_Y       48U
@@ -331,6 +375,7 @@ int8_t ui_menu_hit_tile(uint16_t x, uint16_t y)
 #define BP_CELL_GAP_X   6U
 #define BP_CELL_GAP_Y   3U
 #define BP_GRID_X0      5U
+#endif
 
 static uint32_t fmt_append_u32(char *out, uint32_t p, uint32_t v)
 {
@@ -414,10 +459,11 @@ void ui_band_picker_draw(uint8_t cat, uint8_t sel_band_idx, uint8_t active_band_
   ui_dt_status_bar(TR(STR_HDR_SELECT_BAND), bands_name(active_band_idx), cal_ok, 0U);
 
   /* 4 pestanas de categoria */
+  const uint16_t tab_cell = (uint16_t)(LCD_WIDTH / 4U);
   for (uint8_t c = 0U; c < BAND_CAT_COUNT; c++)
   {
-    uint16_t tx     = (uint16_t)(c * 80U + 2U);
-    uint16_t tw     = 76U;
+    uint16_t tx     = (uint16_t)(c * tab_cell + 2U);
+    uint16_t tw     = (uint16_t)(tab_cell - 4U);
     uint8_t  is_cur = (c == cat) ? 1U : 0U;
     uint16_t bg     = is_cur ? T->accent    : T->panel;
     uint16_t fg     = is_cur ? T->on_accent : T->text;
@@ -429,7 +475,8 @@ void ui_band_picker_draw(uint8_t cat, uint8_t sel_band_idx, uint8_t active_band_
     {
       ili9341_draw_rect(tx, BP_TABS_Y, tw, BP_TABS_H, T->border);
     }
-    ili9341_draw_string((uint16_t)(tx + (tw - nw) / 2U), (uint16_t)(BP_TABS_Y + 7U), cn, fg, bg, 1U);
+    ili9341_draw_string((uint16_t)(tx + (tw - nw) / 2U),
+                        (uint16_t)(BP_TABS_Y + (BP_TABS_H - 8U) / 2U), cn, fg, bg, 1U);
   }
 
   /* Cuadricula de bandas (2 columnas x hasta 5 filas) */
@@ -457,6 +504,20 @@ void ui_band_picker_draw(uint8_t cat, uint8_t sel_band_idx, uint8_t active_band_
       ili9341_fill_rect(cx, cy, 4U, BP_CELL_H, T->accent);
     }
 
+#ifdef TARGET_SAA2N
+    ili9341_draw_string((uint16_t)(cx + 12U), (uint16_t)(cy + 8U), bands_name(b_idx),
+                        is_sel ? T->accent_text : T->strong, bg, 1U);
+
+    char rbuf[18];
+    fmt_band_range_short(rbuf, bands_lo(b_idx), bands_hi(b_idx));
+    ili9341_draw_string((uint16_t)(cx + 12U), (uint16_t)(cy + 23U), rbuf, T->muted, bg, 1U);
+
+    if (has_cal)
+    {
+      ili9341_draw_string((uint16_t)(cx + BP_CELL_W - 34U), (uint16_t)(cy + 8U),
+                          "CAL", T->good, bg, 1U);
+    }
+#else
     ili9341_draw_string((uint16_t)(cx + 8U), (uint16_t)(cy + 5U), bands_name(b_idx),
                         is_sel ? T->accent_text : T->strong, bg, 1U);
 
@@ -469,6 +530,7 @@ void ui_band_picker_draw(uint8_t cat, uint8_t sel_band_idx, uint8_t active_band_
       ili9341_draw_string((uint16_t)(cx + BP_CELL_W - 28U), (uint16_t)(cy + 5U),
                           "CAL", T->good, bg, 1U);
     }
+#endif
   }
 
   ui_dt_soft_keys(" CAT ", "  <  ", "  >  ", " OK  ", 3U);
@@ -480,7 +542,8 @@ int8_t ui_band_picker_hit_cat(uint16_t x, uint16_t y)
   {
     return -1;
   }
-  return (int8_t)(x / 80U);
+  int8_t c = (int8_t)(x / (LCD_WIDTH / 4U));
+  return (c > 3) ? 3 : c;
 }
 
 int8_t ui_band_picker_hit_band(uint8_t cat, uint16_t x, uint16_t y)
@@ -512,13 +575,19 @@ int8_t ui_band_picker_hit_band(uint8_t cat, uint16_t x, uint16_t y)
 
 /* ==================== Selector de rango para Calibrate (7 filas) ==================== */
 
+#ifdef TARGET_SAA2N
+#define CS_LIST_Y     28U
+#define CS_ROW_H      36U
+#else
 #define CS_LIST_Y     23U
 #define CS_ROW_H      26U
+#endif
 #define CS_TOTAL_ROWS (1U + BAND_CAL_PRESETS) /* 0 = banda activa, 1..6 = ranuras amplias */
 
 void ui_cal_setup_draw(uint8_t sel_idx, uint8_t active_band_idx, uint8_t cal_ok)
 {
   const dt_theme_t *T = theme_current();
+  const uint16_t ty_off = (uint16_t)((CS_ROW_H - 8U) / 2U);
 
   ili9341_fill_screen(T->bg);
   ui_dt_status_bar(TR(STR_HDR_CALIBRATE), bands_name(active_band_idx), cal_ok, 0U);
@@ -548,7 +617,7 @@ void ui_cal_setup_draw(uint8_t sel_idx, uint8_t active_band_idx, uint8_t cal_ok)
       while (*bn  != '\0' && p < 28U) { lbl[p++] = *bn++; }
       lbl[p] = '\0';
 
-      ili9341_draw_string(12U, (uint16_t)(y + 9U), lbl, fg, bg, 1U);
+      ili9341_draw_string(12U, (uint16_t)(y + ty_off), lbl, fg, bg, 1U);
 
       char sl[12];
       const char *sp = TR(STR_CAL_SLOT_PFX);
@@ -557,32 +626,46 @@ void ui_cal_setup_draw(uint8_t sel_idx, uint8_t active_band_idx, uint8_t cal_ok)
       sl[q++] = (char)('0' + bands_cal_slot_hint(active_band_idx));
       sl[q]   = '\0';
       uint16_t sw = (uint16_t)(q * 8U);
-      ili9341_draw_string((uint16_t)(LCD_WIDTH - 8U - sw), (uint16_t)(y + 9U), sl, T->muted, bg, 1U);
+      ili9341_draw_string((uint16_t)(LCD_WIDTH - 8U - sw), (uint16_t)(y + ty_off), sl, T->muted, bg, 1U);
     }
     else
     {
       const cal_preset_t *cp = bands_cal_preset((uint8_t)(r - 1U));
-      ili9341_draw_string(12U, (uint16_t)(y + 9U), cp->name, fg, bg, 1U);
+      ili9341_draw_string(12U, (uint16_t)(y + ty_off), cp->name, fg, bg, 1U);
 
       uint32_t fs = 0UL, fe = 0UL;
-      uint8_t has = flash_store_get_slot_info(cp->slot, &fs, &fe);
+      uint8_t  has    = flash_store_get_slot_info(cp->slot, &fs, &fe);
+      uint32_t s21_fl = flash_store_get_s21_flags(cp->slot);
+
+      uint16_t right_x = (uint16_t)(LCD_WIDTH - 6U);
+      if ((s21_fl & CAL_S21_FLAG_THRU) != 0UL)
+      {
+        const char *s21_b = ((s21_fl & CAL_S21_FLAG_ISOLN) != 0UL) ? "+TI" : "+T";
+        uint16_t bw = (uint16_t)(str_len_u16(s21_b) * 8U);
+        right_x = (uint16_t)(right_x - bw);
+        ili9341_draw_string(right_x, (uint16_t)(y + ty_off), s21_b, T->accent_text, bg, 1U);
+        right_x = (uint16_t)(right_x - 6U);
+      }
+
       if (has)
       {
         char rbuf[20];
         fmt_band_range_short(rbuf, fs, fe);
         uint8_t  exact = (fs == cp->f_start && fe == cp->f_stop) ? 1U : 0U;
         uint16_t rw    = (uint16_t)(str_len_u16(rbuf) * 8U);
-        ili9341_draw_string((uint16_t)(LCD_WIDTH - 8U - rw), (uint16_t)(y + 9U),
+        ili9341_draw_string((uint16_t)(right_x - rw), (uint16_t)(y + ty_off),
                             rbuf, exact ? T->good : T->warn, bg, 1U);
       }
       else
       {
-        ili9341_draw_string(264U, (uint16_t)(y + 9U), TR(STR_CAL_EMPTY), T->muted, bg, 1U);
+        const char *emp = TR(STR_CAL_EMPTY);
+        uint16_t ew = (uint16_t)(str_len_u16(emp) * 8U);
+        ili9341_draw_string((uint16_t)(right_x - ew), (uint16_t)(y + ty_off), emp, T->muted, bg, 1U);
       }
     }
   }
 
-  ui_dt_soft_keys("  ^  ", "  v  ", TR(STR_SK_MEAS), TR(STR_SK_MENU), 2U);
+  ui_dt_soft_keys5("  ^  ", "  v  ", " OSL ", " S21 ", TR(STR_SK_MENU), 2U);
 }
 
 int8_t ui_cal_setup_hit_row(uint16_t x, uint16_t y)

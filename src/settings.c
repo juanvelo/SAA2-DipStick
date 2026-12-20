@@ -172,10 +172,19 @@ const app_settings_t *settings_get(void)
   return &g_cfg;
 }
 
-/* ==================== Dibujo de 08 Settings y About ==================== */
+/* ==================== Dibujo de 08 Settings y About (320x240 / 480x320) ==================== */
 
-#define SET_LIST_Y    22U
-#define SET_ROW_H     26U
+#ifdef TARGET_SAA2N
+#define SET_LIST_Y      28U
+#define SET_ROW_H       36U
+#define SET_NOTE1_Y     252U
+#define SET_NOTE2_Y     268U
+#else
+#define SET_LIST_Y      22U
+#define SET_ROW_H       26U
+#define SET_NOTE1_Y     183U
+#define SET_NOTE2_Y     197U
+#endif
 
 static uint16_t s_strlen(const char *s)
 {
@@ -207,6 +216,7 @@ static void settings_draw_list(uint8_t band_idx, uint8_t cal_ok)
   vals[4] = (g_cfg.invert_lr != 0U) ? TR(STR_VAL_INVERTED) : TR(STR_VAL_NORMAL);
   vals[5] = TR(STR_VAL_VIEW_INFO);
 
+  const uint16_t ty_off = (uint16_t)((SET_ROW_H - 8U) / 2U);
   for (uint8_t r = 0U; r < SETTINGS_ROW_COUNT; r++)
   {
     uint16_t y      = (uint16_t)(SET_LIST_Y + r * SET_ROW_H);
@@ -220,29 +230,29 @@ static void settings_draw_list(uint8_t band_idx, uint8_t cal_ok)
       ili9341_fill_rect(0U, y, 5U, (uint16_t)(SET_ROW_H - 1U), T->accent);
     }
 
-    ili9341_draw_string(14U, (uint16_t)(y + 9U), TR(label_ids[r]),
+    ili9341_draw_string(14U, (uint16_t)(y + ty_off), TR(label_ids[r]),
                         is_sel ? T->strong : T->text, bg, 1U);
 
     uint16_t vw = (uint16_t)(s_strlen(vals[r]) * 8U);
     uint16_t vx = (uint16_t)(LCD_WIDTH - 14U - vw);
     uint16_t vc = (r == 5U) ? T->muted : (is_sel ? T->accent_text : T->strong);
-    ili9341_draw_string(vx, (uint16_t)(y + 9U), vals[r], vc, bg, 1U);
+    ili9341_draw_string(vx, (uint16_t)(y + ty_off), vals[r], vc, bg, 1U);
   }
 
   /* Nota inferior contextual */
   if (g_save_status > 0)
   {
-    ili9341_draw_string(14U, 183U, TR(STR_SET_SAVED), T->good, T->bg, 1U);
+    ili9341_draw_string(14U, SET_NOTE1_Y, TR(STR_SET_SAVED), T->good, T->bg, 1U);
   }
   else if (g_save_status < 0)
   {
-    ili9341_draw_string(14U, 183U, TR(STR_SET_SAVE_ERR), T->warn, T->bg, 1U);
+    ili9341_draw_string(14U, SET_NOTE1_Y, TR(STR_SET_SAVE_ERR), T->warn, T->bg, 1U);
   }
   else
   {
-    ili9341_draw_string(14U, 183U, TR(STR_SET_HINT), T->muted, T->bg, 1U);
+    ili9341_draw_string(14U, SET_NOTE1_Y, TR(STR_SET_HINT), T->muted, T->bg, 1U);
   }
-  ili9341_draw_string(14U, 197U, TR(STR_SET_CAL_NOTE), T->muted, T->bg, 1U);
+  ili9341_draw_string(14U, SET_NOTE2_Y, TR(STR_SET_CAL_NOTE), T->muted, T->bg, 1U);
 
   ui_dt_soft_keys("  ^  ", "  v  ", TR(STR_SK_CHANGE), TR(STR_SK_MENU), 2U);
 }
@@ -253,7 +263,35 @@ static void settings_draw_about(uint8_t band_idx, uint8_t cal_ok)
   ili9341_fill_screen(T->bg);
   ui_dt_status_bar(TR(STR_HDR_ABOUT), bands_name(band_idx), cal_ok, 0U);
 
-  /* Insignia DT + titulo */
+#ifdef TARGET_SAA2N
+  /* Insignia DT + titulo (480x320) */
+  ili9341_fill_rect(18U, 34U, 54U, 58U, T->accent);
+  ili9341_draw_string(29U, 55U, "DT", T->on_accent, T->accent, 2U);
+
+  ili9341_draw_string(86U, 32U, "SAA2-DipStick",           T->strong,      T->bg, 2U);
+  ili9341_draw_string(86U, 56U, TR(STR_ABT_VERSION),       T->accent_text, T->bg, 1U);
+  ili9341_draw_string(86U, 70U, TR(STR_ABT_AUTHOR),        T->strong,      T->bg, 1U);
+  ili9341_draw_string(86U, 84U, "Zeenko SAA-2N AT32F403A", T->muted,       T->bg, 1U);
+
+  ili9341_fill_rect(16U, 104U, (uint16_t)(LCD_WIDTH - 32U), 1U, T->border);
+
+  ili9341_draw_string(18U, 116U, TR(STR_ABT_GPL),       T->text, T->bg, 1U);
+  ili9341_draw_string(18U, 134U, TR(STR_ABT_BASED1),    T->para, T->bg, 1U);
+  ili9341_draw_string(18U, 148U, TR(STR_ABT_BASED2),    T->para, T->bg, 1U);
+  ili9341_draw_string(18U, 162U, "(edy555 / DiSlord).", T->para, T->bg, 1U);
+
+  ili9341_fill_rect(16U, 180U, (uint16_t)(LCD_WIDTH - 32U), 1U, T->rule);
+
+  ili9341_draw_string(18U, 192U, TR(STR_ABT_DRIVERS),                   T->muted, T->bg, 1U);
+  ili9341_draw_string(18U, 208U, "Si5351A (<140M) + ADF4350 (140M-3G)", T->text,  T->bg, 1U);
+  ili9341_draw_string(18U, 224U, TR(STR_ABT_STORAGE),                   T->muted, T->bg, 1U);
+
+  ili9341_fill_rect(16U, 244U, (uint16_t)(LCD_WIDTH - 32U), 1U, T->rule);
+  const char *url = TR(STR_ABT_URL);
+  uint16_t uw = (uint16_t)(s_strlen(url) * 8U);
+  ili9341_draw_string((uint16_t)((LCD_WIDTH - uw) / 2U), 258U, url, T->accent_text, T->bg, 1U);
+#else
+  /* Insignia DT + titulo (320x240) */
   ili9341_fill_rect(14U, 26U, 44U, 48U, T->accent);
   ili9341_draw_string(20U, 42U, "DT", T->on_accent, T->accent, 2U);
 
@@ -277,6 +315,7 @@ static void settings_draw_about(uint8_t band_idx, uint8_t cal_ok)
 
   ili9341_fill_rect(12U, 188U, 296U, 1U, T->rule);
   ili9341_draw_string(28U, 196U, TR(STR_ABT_URL), T->accent_text, T->bg, 1U);
+#endif
 
   ui_dt_soft_keys("     ", "     ", "     ", TR(STR_SK_BACK), 3U);
 }

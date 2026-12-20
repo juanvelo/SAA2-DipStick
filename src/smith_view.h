@@ -10,9 +10,15 @@
 #include <stdint.h>
 #include "cal_osl.h"
 
+#ifdef TARGET_SAA2N
+#define SMITH_CX   240
+#define SMITH_CY   171
+#define SMITH_R    108
+#else
 #define SMITH_CX   160
 #define SMITH_CY   130
 #define SMITH_R    78
+#endif
 
 /**
   * @brief  Dibuja la rejilla completa de la Carta de Smith (circulo unitario, eje X=0,

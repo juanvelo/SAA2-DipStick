@@ -18,15 +18,24 @@
 
 #include <stdint.h>
 
+#ifdef TARGET_SAA2N
+/* Constantes de calibracion tactil de fabrica (SAA2N_original.bin off 0x114E4 / 0x080154E4).
+ * Panel 4.0": eje X invertido fisicamente (3760 -> 395, dx = -3365), Y normal (+3278). */
+#define TOUCH_CAL_X1          3760
+#define TOUCH_CAL_Y1          414
+#define TOUCH_CAL_X2          395
+#define TOUCH_CAL_Y2          3692
+#else
 /* Constantes de calibracion tactil de fabrica (extraidas de SAA2_original.bin 0x080158C4).
  * Ajustables facilmente si algun ejemplar o panel tiene ejes invertidos o desplazados. */
 #define TOUCH_CAL_X1          380
 #define TOUCH_CAL_Y1          561
 #define TOUCH_CAL_X2          3534
 #define TOUCH_CAL_Y2          3650
+#endif
 #define TOUCH_CAL_MARGIN      16
 
-/* Orientacion 180° (SMA arriba, coincidente con MADCTL = 0xE8 de ili9341.c) */
+/* Orientacion 180 deg (SMA arriba, coincidente con MADCTL = 0xE8 de ili9341.c) */
 #define TOUCH_ROTATE_180      1
 #define TOUCH_SWAP_XY         0
 

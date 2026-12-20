@@ -8,12 +8,18 @@
 #define __UI_MENU_H
 
 #include <stdint.h>
+#include "ili9341.h"
 
+#ifdef TARGET_SAA2N
+#define DT_STATUS_H         24U
+#define DT_KEYS_H           34U
+#else
 #define DT_STATUS_H         20U
-#define DT_KEYS_Y           214U
 #define DT_KEYS_H           26U
+#endif
+#define DT_KEYS_Y           (LCD_HEIGHT - DT_KEYS_H)
 
-#define MENU_TOTAL_ITEMS    8U
+#define MENU_TOTAL_ITEMS    9U
 
 typedef enum
 {
@@ -24,7 +30,8 @@ typedef enum
   MENU_TUNE_MODE     = 4,
   MENU_CABLE_CHECK   = 5,
   MENU_COAX_TEST     = 6,
-  MENU_SETTINGS      = 7
+  MENU_SETTINGS      = 7,
+  MENU_S21_FILTER    = 8
 } menu_item_t;
 
 /* ==================== Componentes compartidos DipStick ==================== */

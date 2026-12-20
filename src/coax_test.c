@@ -149,31 +149,94 @@ static uint32_t cx_loss_to_pct(float db)
   return (uint32_t)(pct + 0.5f);
 }
 
-/* ==================== Dibujo de progreso ==================== */
+/* ==================== Geometria de 07 Prueba Coax (320x240 / 480x320) ==================== */
+
+#ifdef TARGET_SAA2N
+#define CX_BODY_Y       DT_STATUS_H
+#define CX_BODY_H       192U
+#define CX_LEFT_W       200U
+#define CX_LPAD_X       14U
+#define CX_RIGHT_X      212U
+#define CX_VAL_OFF_X    120U
+#define CX_LIST_Y       26U
+#define CX_ROW_H        37U
+#define CX_HDR_Y        30U
+#define CX_BIG_Y        52U
+#define CX_DB_X         118U
+#define CX_DB_Y         66U
+#define CX_VERD_Y       96U
+#define CX_RULE_Y       136U
+#define CX_PWR1_Y       150U
+#define CX_PWR2_Y       172U
+#define CX_SEP_Y        216U
+#define CX_HELP1_Y      228U
+#define CX_HELP2_Y      248U
+#define CX_PROG_LBL_Y   226U
+#define CX_PROG_X       16U
+#define CX_PROG_Y       244U
+#define CX_PROG_W       448U
+#define CX_PROG_H       22U
+#define CX_Z0_CARD_H    110U
+#define CX_Z0_Y1        32U
+#define CX_Z0_Y2        58U
+#define CX_Z0_Y3        100U
+#define CX_Z0_MID1_Y    150U
+#define CX_Z0_MID2_Y    174U
+#else
+#define CX_BODY_Y       20U
+#define CX_BODY_H       144U
+#define CX_LEFT_W       134U
+#define CX_LPAD_X       10U
+#define CX_RIGHT_X      140U
+#define CX_VAL_OFF_X    74U
+#define CX_LIST_Y       22U
+#define CX_ROW_H        28U
+#define CX_HDR_Y        24U
+#define CX_BIG_Y        38U
+#define CX_DB_X         110U
+#define CX_DB_Y         52U
+#define CX_VERD_Y       72U
+#define CX_RULE_Y       104U
+#define CX_PWR1_Y       114U
+#define CX_PWR2_Y       130U
+#define CX_SEP_Y        164U
+#define CX_HELP1_Y      172U
+#define CX_HELP2_Y      188U
+#define CX_PROG_LBL_Y   168U
+#define CX_PROG_X       10U
+#define CX_PROG_Y       184U
+#define CX_PROG_W       300U
+#define CX_PROG_H       18U
+#define CX_Z0_CARD_H    84U
+#define CX_Z0_Y1        26U
+#define CX_Z0_Y2        46U
+#define CX_Z0_Y3        76U
+#define CX_Z0_MID1_Y    118U
+#define CX_Z0_MID2_Y    136U
+#endif
 
 static void cx_draw_progress(uint32_t cur, uint32_t total, const char *label)
 {
   const dt_theme_t *T = theme_current();
-  ili9341_draw_string(10U, 168U, label, T->accent_text, T->bg, 1U);
-  ili9341_draw_rect(10U, 184U, 300U, 18U, T->accent);
-  uint16_t fill = (total > 0U) ? (uint16_t)((cur * 296U) / total) : 0U;
-  if (fill > 296U) { fill = 296U; }
+  const uint16_t inner_w = (uint16_t)(CX_PROG_W - 4U);
+  const uint16_t inner_h = (uint16_t)(CX_PROG_H - 4U);
+
+  ili9341_draw_string(CX_PROG_X, CX_PROG_LBL_Y, label, T->accent_text, T->bg, 1U);
+  ili9341_draw_rect(CX_PROG_X, CX_PROG_Y, CX_PROG_W, CX_PROG_H, T->accent);
+  uint16_t fill = (total > 0U) ? (uint16_t)((cur * inner_w) / total) : 0U;
+  if (fill > inner_w) { fill = inner_w; }
   if (fill > 0U)
   {
-    ili9341_fill_rect(12U, 186U, fill, 14U, T->good);
+    ili9341_fill_rect((uint16_t)(CX_PROG_X + 2U), (uint16_t)(CX_PROG_Y + 2U), fill, inner_h, T->good);
   }
-  if (fill < 296U)
+  if (fill < inner_w)
   {
-    ili9341_fill_rect((uint16_t)(12U + fill), 186U, (uint16_t)(296U - fill), 14U, T->bg);
+    ili9341_fill_rect((uint16_t)(CX_PROG_X + 2U + fill), (uint16_t)(CX_PROG_Y + 2U),
+                      (uint16_t)(inner_w - fill), inner_h, T->bg);
   }
 }
 
 /* ==================== Dibujo de Modo 1: PERDIDA / CALIDAD ==================== */
-
-#define CX_LEFT_W     134U
-#define CX_RIGHT_X    140U
-#define CX_ROW_H      28U
-#define CX_LIST_Y     22U
 
 static void cx_draw_loss_view(void)
 {
@@ -186,9 +249,9 @@ static void cx_draw_loss_view(void)
   ui_dt_status_bar(TR(STR_HDR_COAX_TEST), TR(STR_CX_TAG_LOSS), g_cx_has_cal, 0U);
 
   /* ---- Mitad izquierda: Veredicto grande de la fila seleccionada ---- */
-  ili9341_fill_rect(0U, 20U, CX_LEFT_W, 144U, T->panel);
-  ili9341_fill_rect(0U, 20U, 4U, 144U, T->accent);
-  ili9341_fill_rect(CX_LEFT_W, 20U, 1U, 144U, T->border);
+  ili9341_fill_rect(0U, CX_BODY_Y, CX_LEFT_W, CX_BODY_H, T->panel);
+  ili9341_fill_rect(0U, CX_BODY_Y, 4U, CX_BODY_H, T->accent);
+  ili9341_fill_rect(CX_LEFT_W, CX_BODY_Y, 1U, CX_BODY_H, T->border);
 
   float sel_db = g_cx_loss[g_cx_sel_row];
 
@@ -204,57 +267,58 @@ static void cx_draw_loss_view(void)
     p = x_str(buf, p, sizeof(buf), bands_name(g_cx_band_idx));
   }
   x_pad(buf, p, 15U);
-  ili9341_draw_string(10U, 24U, buf, T->muted, T->panel, 1U);
+  ili9341_draw_string(CX_LPAD_X, CX_HDR_Y, buf, T->muted, T->panel, 1U);
 
   if (g_cx_loaded)
   {
-    ili9341_draw_string(10U, 38U, "----",                 T->warn, T->panel, 3U);
-    ili9341_draw_string(10U, 70U, TR(STR_CAB_LOAD50_2X),  T->warn, T->panel, 2U);
-    ili9341_fill_rect(8U, 108U, 118U, 1U, T->rule);
-    ili9341_draw_string(10U, 118U, TR(STR_CX_RM_ANT1),    T->warn,  T->panel, 1U);
-    ili9341_draw_string(10U, 134U, TR(STR_CX_RM_ANT2),    T->muted, T->panel, 1U);
+    ili9341_draw_string(CX_LPAD_X, CX_BIG_Y,  "----",                 T->warn, T->panel, 3U);
+    ili9341_draw_string(CX_LPAD_X, CX_VERD_Y, TR(STR_CAB_LOAD50_2X),  T->warn, T->panel, 2U);
+    ili9341_fill_rect(8U, CX_RULE_Y, (uint16_t)(CX_LEFT_W - 16U), 1U, T->rule);
+    ili9341_draw_string(CX_LPAD_X, CX_PWR1_Y, TR(STR_CX_RM_ANT1),     T->warn,  T->panel, 1U);
+    ili9341_draw_string(CX_LPAD_X, CX_PWR2_Y, TR(STR_CX_RM_ANT2),     T->muted, T->panel, 1U);
   }
   else if (g_cx_measured && sel_db >= 0.0f)
   {
     p = x_fixed(buf, 0U, sizeof(buf), sel_db, (sel_db < 10.0f) ? 2U : 1U);
     x_pad(buf, p, 4U);
-    ili9341_draw_string(10U, 38U, buf, T->strong, T->panel, 3U);
-    ili9341_draw_string(110U, 52U, "dB", T->muted, T->panel, 1U);
+    ili9341_draw_string(CX_LPAD_X, CX_BIG_Y, buf, T->strong, T->panel, 3U);
+    ili9341_draw_string(CX_DB_X,   CX_DB_Y,  "dB", T->muted, T->panel, 1U);
 
     const char *verd;
     uint16_t    vcol;
     if (sel_db <= 1.5f)      { verd = TR(STR_CX_GOOD_2X); vcol = T->good; }
     else if (sel_db <= 3.0f) { verd = TR(STR_CX_FAIR_2X); vcol = T->accent_text; }
     else                     { verd = TR(STR_CX_POOR_2X); vcol = T->warn; }
-    ili9341_draw_string(10U, 72U, verd, vcol, T->panel, 2U);
+    ili9341_draw_string(CX_LPAD_X, CX_VERD_Y, verd, vcol, T->panel, 2U);
 
-    ili9341_fill_rect(8U, 104U, 118U, 1U, T->rule);
+    ili9341_fill_rect(8U, CX_RULE_Y, (uint16_t)(CX_LEFT_W - 16U), 1U, T->rule);
 
     uint32_t pct = cx_loss_to_pct(sel_db);
     p = x_str(buf, 0U, sizeof(buf), TR(STR_CX_ANT_PWR));
     p = x_uint(buf, p, sizeof(buf), pct);
     p = x_str(buf, p, sizeof(buf), "%");
     x_pad(buf, p, 15U);
-    ili9341_draw_string(10U, 114U, buf, vcol, T->panel, 1U);
+    ili9341_draw_string(CX_LPAD_X, CX_PWR1_Y, buf, vcol, T->panel, 1U);
 
     uint32_t lost = (pct <= 100UL) ? (100UL - pct) : 0UL;
     p = x_str(buf, 0U, sizeof(buf), TR(STR_CX_LOST_PWR));
     p = x_uint(buf, p, sizeof(buf), lost);
     p = x_str(buf, p, sizeof(buf), "%");
     x_pad(buf, p, 15U);
-    ili9341_draw_string(10U, 130U, buf, T->muted, T->panel, 1U);
+    ili9341_draw_string(CX_LPAD_X, CX_PWR2_Y, buf, T->muted, T->panel, 1U);
   }
   else
   {
-    ili9341_draw_string(10U, 38U, "----", T->muted, T->panel, 3U);
-    ili9341_draw_string(10U, 72U, g_cx_measured ? TR(STR_CX_NOCAL_2X) : TR(STR_CAB_READY_2X),
+    ili9341_draw_string(CX_LPAD_X, CX_BIG_Y,  "----", T->muted, T->panel, 3U);
+    ili9341_draw_string(CX_LPAD_X, CX_VERD_Y, g_cx_measured ? TR(STR_CX_NOCAL_2X) : TR(STR_CAB_READY_2X),
                         g_cx_measured ? T->warn : T->muted, T->panel, 2U);
-    ili9341_fill_rect(8U, 104U, 118U, 1U, T->rule);
-    ili9341_draw_string(10U, 114U, TR(STR_CX_1PORT),    T->text,  T->panel, 1U);
-    ili9341_draw_string(10U, 130U, TR(STR_CX_FAR_OPEN), T->muted, T->panel, 1U);
+    ili9341_fill_rect(8U, CX_RULE_Y, (uint16_t)(CX_LEFT_W - 16U), 1U, T->rule);
+    ili9341_draw_string(CX_LPAD_X, CX_PWR1_Y, TR(STR_CX_1PORT),    T->text,  T->panel, 1U);
+    ili9341_draw_string(CX_LPAD_X, CX_PWR2_Y, TR(STR_CX_FAR_OPEN), T->muted, T->panel, 1U);
   }
 
-  /* ---- Mitad derecha: Tabla de perdida dB + % potencia (5 filas x 28 px) ---- */
+  /* ---- Mitad derecha: Tabla de perdida dB + % potencia (5 filas) ---- */
+  const uint16_t ty_off = (uint16_t)((CX_ROW_H - 8U) / 2U);
   for (uint8_t r = 0U; r < CX_ROWS; r++)
   {
     uint16_t ry     = (uint16_t)(CX_LIST_Y + r * CX_ROW_H);
@@ -281,7 +345,7 @@ static void cx_draw_loss_view(void)
       p = x_str(rlbl, p, sizeof(rlbl), bands_name(g_cx_band_idx));
     }
     x_pad(rlbl, p, 8U);
-    ili9341_draw_string((uint16_t)(CX_RIGHT_X + 2U), (uint16_t)(ry + 10U), rlbl,
+    ili9341_draw_string((uint16_t)(CX_RIGHT_X + 2U), (uint16_t)(ry + ty_off), rlbl,
                         is_sel ? T->accent_text : T->strong, bg, 1U);
 
     if (!g_cx_loaded && g_cx_loss[r] >= 0.0f)
@@ -297,26 +361,26 @@ static void cx_draw_loss_view(void)
       x_pad(buf, p, 12U);
 
       uint16_t vc = (db <= 1.5f) ? T->good : ((db <= 3.0f) ? T->text : T->warn);
-      ili9341_draw_string((uint16_t)(CX_RIGHT_X + 74U), (uint16_t)(ry + 10U), buf, vc, bg, 1U);
+      ili9341_draw_string((uint16_t)(CX_RIGHT_X + CX_VAL_OFF_X), (uint16_t)(ry + ty_off), buf, vc, bg, 1U);
     }
     else
     {
-      ili9341_draw_string((uint16_t)(CX_RIGHT_X + 74U), (uint16_t)(ry + 10U),
+      ili9341_draw_string((uint16_t)(CX_RIGHT_X + CX_VAL_OFF_X), (uint16_t)(ry + ty_off),
                           "---         ", T->muted, bg, 1U);
     }
   }
 
   /* ---- Franja inferior de instrucciones ---- */
-  ili9341_fill_rect(0U, 164U, LCD_WIDTH, 1U, T->border);
+  ili9341_fill_rect(0U, CX_SEP_Y, LCD_WIDTH, 1U, T->border);
   if (!g_cx_has_cal)
   {
-    ili9341_draw_string(10U, 172U, TR(STR_CAB_NOCAL1),  T->warn,  T->bg, 1U);
-    ili9341_draw_string(10U, 188U, TR(STR_CX_NOCAL_CAL),T->muted, T->bg, 1U);
+    ili9341_draw_string(CX_LPAD_X, CX_HELP1_Y, TR(STR_CAB_NOCAL1),   T->warn,  T->bg, 1U);
+    ili9341_draw_string(CX_LPAD_X, CX_HELP2_Y, TR(STR_CX_NOCAL_CAL), T->muted, T->bg, 1U);
   }
   else
   {
-    ili9341_draw_string(10U, 172U, TR(STR_CX_HELP_LOSS1), T->para,  T->bg, 1U);
-    ili9341_draw_string(10U, 188U, TR(STR_CX_HELP_LOSS2), T->muted, T->bg, 1U);
+    ili9341_draw_string(CX_LPAD_X, CX_HELP1_Y, TR(STR_CX_HELP_LOSS1), T->para,  T->bg, 1U);
+    ili9341_draw_string(CX_LPAD_X, CX_HELP2_Y, TR(STR_CX_HELP_LOSS2), T->muted, T->bg, 1U);
   }
 
   input_set_softkey_count(4U);
@@ -335,46 +399,46 @@ static void cx_draw_z0_view(void)
   ili9341_fill_screen(T->bg);
   ui_dt_status_bar(TR(STR_HDR_COAX_TEST), "Z0 O/S", g_cx_has_cal, 0U);
 
-  /* Tarjeta superior (y = 20..103) */
-  ili9341_fill_rect(0U, 20U, LCD_WIDTH, 84U, T->panel);
-  ili9341_fill_rect(0U, 20U, 4U, 84U, T->accent);
-  ili9341_fill_rect(0U, 104U, LCD_WIDTH, 1U, T->border);
+  /* Tarjeta superior */
+  ili9341_fill_rect(0U, CX_BODY_Y, LCD_WIDTH, CX_Z0_CARD_H, T->panel);
+  ili9341_fill_rect(0U, CX_BODY_Y, 4U, CX_Z0_CARD_H, T->accent);
+  ili9341_fill_rect(0U, (uint16_t)(CX_BODY_Y + CX_Z0_CARD_H), LCD_WIDTH, 1U, T->border);
 
   if (g_z0_step == 0U)
   {
-    ili9341_draw_string(14U, 26U, TR(STR_CX_STEP1_HDR),   T->muted,       T->panel, 1U);
-    ili9341_draw_string(14U, 46U, TR(STR_CX_FAR_OPEN_2X), T->accent_text, T->panel, 2U);
-    ili9341_draw_string(14U, 76U, TR(STR_CX_STEP1_DESC),  T->text,        T->panel, 1U);
+    ili9341_draw_string(14U, CX_Z0_Y1, TR(STR_CX_STEP1_HDR),   T->muted,       T->panel, 1U);
+    ili9341_draw_string(14U, CX_Z0_Y2, TR(STR_CX_FAR_OPEN_2X), T->accent_text, T->panel, 2U);
+    ili9341_draw_string(14U, CX_Z0_Y3, TR(STR_CX_STEP1_DESC),  T->text,        T->panel, 1U);
   }
   else if (g_z0_step == 1U)
   {
-    ili9341_draw_string(14U, 26U, TR(STR_CX_STEP2_HDR),    T->muted,       T->panel, 1U);
-    ili9341_draw_string(14U, 46U, TR(STR_CX_FAR_SHORT_2X), T->accent_text, T->panel, 2U);
-    ili9341_draw_string(14U, 76U, TR(STR_CX_STEP2_DESC),   T->text,        T->panel, 1U);
+    ili9341_draw_string(14U, CX_Z0_Y1, TR(STR_CX_STEP2_HDR),    T->muted,       T->panel, 1U);
+    ili9341_draw_string(14U, CX_Z0_Y2, TR(STR_CX_FAR_SHORT_2X), T->accent_text, T->panel, 2U);
+    ili9341_draw_string(14U, CX_Z0_Y3, TR(STR_CX_STEP2_DESC),   T->text,        T->panel, 1U);
   }
   else
   {
-    ili9341_draw_string(14U, 26U, TR(STR_CX_Z0_HDR), T->muted, T->panel, 1U);
+    ili9341_draw_string(14U, CX_Z0_Y1, TR(STR_CX_Z0_HDR), T->muted, T->panel, 1U);
     if (g_z0_ohm > 5.0f && g_z0_ohm < 999.0f)
     {
       p = x_fixed(buf, 0U, sizeof(buf), g_z0_ohm, (g_z0_ohm < 100.0f) ? 1U : 0U);
       p = x_str(buf, p, sizeof(buf), " Ohm");
-      ili9341_draw_string(14U, 46U, buf, T->strong, T->panel, 3U);
+      ili9341_draw_string(14U, CX_Z0_Y2, buf, T->strong, T->panel, 3U);
 
       const char *cls = TR(STR_CX_Z0_SPECIAL);
       uint16_t    cc  = T->accent_text;
       if (g_z0_ohm >= 43.0f && g_z0_ohm <= 57.0f)      { cls = TR(STR_CX_Z0_50); cc = T->good; }
       else if (g_z0_ohm >= 67.0f && g_z0_ohm <= 83.0f) { cls = TR(STR_CX_Z0_75); cc = T->good; }
-      ili9341_draw_string(14U, 82U, cls, cc, T->panel, 1U);
+      ili9341_draw_string(14U, (uint16_t)(CX_Z0_Y3 + 6U), cls, cc, T->panel, 1U);
     }
     else
     {
-      ili9341_draw_string(14U, 46U, TR(STR_CX_NO_READ),    T->warn,  T->panel, 2U);
-      ili9341_draw_string(14U, 76U, TR(STR_CX_USE_LONGER), T->muted, T->panel, 1U);
+      ili9341_draw_string(14U, CX_Z0_Y2, TR(STR_CX_NO_READ),    T->warn,  T->panel, 2U);
+      ili9341_draw_string(14U, CX_Z0_Y3, TR(STR_CX_USE_LONGER), T->muted, T->panel, 1U);
     }
   }
 
-  /* Area media de informacion / error (y = 112..163) */
+  /* Area media de informacion / error */
   if (g_z0_err != 0U)
   {
     const char *emsg = TR(STR_CX_ERR_GEN);
@@ -382,25 +446,25 @@ static void cx_draw_z0_view(void)
     else if (g_z0_err == 2U) { emsg = TR(STR_CX_ERR_LOADED); }
     else if (g_z0_err == 3U) { emsg = TR(STR_CX_ERR_SHORT_ON_OPEN); }
     else if (g_z0_err == 4U) { emsg = TR(STR_CX_ERR_NOSHORT); }
-    ili9341_draw_string(14U, 118U, emsg, T->warn, T->bg, 1U);
+    ili9341_draw_string(14U, CX_Z0_MID1_Y, emsg, T->warn, T->bg, 1U);
   }
   else if (g_z0_step == 2U)
   {
     p = x_str(buf, 0U, sizeof(buf), TR(STR_CX_DELAY_PFX));
     p = x_fixed(buf, p, sizeof(buf), g_z0_delay_ns, 1U);
     p = x_str(buf, p, sizeof(buf), " ns");
-    ili9341_draw_string(14U, 118U, buf, T->text, T->bg, 1U);
-    ili9341_draw_string(14U, 136U, "Formula: Z0 = sqrt(|Z_open|*|Z_short|)", T->muted, T->bg, 1U);
+    ili9341_draw_string(14U, CX_Z0_MID1_Y, buf, T->text, T->bg, 1U);
+    ili9341_draw_string(14U, CX_Z0_MID2_Y, "Formula: Z0 = sqrt(|Z_open|*|Z_short|)", T->muted, T->bg, 1U);
   }
   else
   {
-    ili9341_draw_string(14U, 118U, TR(STR_CX_Z0_DESC1), T->para,  T->bg, 1U);
-    ili9341_draw_string(14U, 136U, TR(STR_CX_Z0_DESC2), T->muted, T->bg, 1U);
+    ili9341_draw_string(14U, CX_Z0_MID1_Y, TR(STR_CX_Z0_DESC1), T->para,  T->bg, 1U);
+    ili9341_draw_string(14U, CX_Z0_MID2_Y, TR(STR_CX_Z0_DESC2), T->muted, T->bg, 1U);
   }
 
-  ili9341_fill_rect(0U, 164U, LCD_WIDTH, 1U, T->border);
-  ili9341_draw_string(10U, 172U, TR(STR_CX_Z0_HELP1), T->para,  T->bg, 1U);
-  ili9341_draw_string(10U, 188U, TR(STR_CX_Z0_HELP2), T->muted, T->bg, 1U);
+  ili9341_fill_rect(0U, CX_SEP_Y, LCD_WIDTH, 1U, T->border);
+  ili9341_draw_string(CX_LPAD_X, CX_HELP1_Y, TR(STR_CX_Z0_HELP1), T->para,  T->bg, 1U);
+  ili9341_draw_string(CX_LPAD_X, CX_HELP2_Y, TR(STR_CX_Z0_HELP2), T->muted, T->bg, 1U);
 
   input_set_softkey_count(4U);
   ui_dt_soft_keys(TR(STR_SK_MODE), TR(STR_SK_RESET), TR(STR_SK_MEAS), TR(STR_SK_MENU), 2U);
@@ -454,7 +518,8 @@ static void cx_run_loss_measurement(void (*delay_fn)(uint32_t))
   }
 
   const dt_theme_t *T = theme_current();
-  ili9341_fill_rect(0U, 165U, LCD_WIDTH, 48U, T->bg);
+  ili9341_fill_rect(0U, (uint16_t)(CX_SEP_Y + 1U), LCD_WIDTH,
+                    (uint16_t)(DT_KEYS_Y - CX_SEP_Y - 2U), T->bg);
 
   uint32_t total_pts = (uint32_t)n_sweeps * CAL_OSL_MAX_POINTS;
   uint32_t done_pts  = 0U;
@@ -623,7 +688,8 @@ static void cx_run_z0_step(void (*delay_fn)(uint32_t))
     return;
   }
 
-  ili9341_fill_rect(0U, 165U, LCD_WIDTH, 48U, T->bg);
+  ili9341_fill_rect(0U, (uint16_t)(CX_SEP_Y + 1U), LCD_WIDTH,
+                    (uint16_t)(DT_KEYS_Y - CX_SEP_Y - 2U), T->bg);
   const char *plbl = (g_z0_step == 0U) ? TR(STR_CX_PROG_OPEN) : TR(STR_CX_PROG_SHORT);
 
   float prev = 0.0f, unw = 0.0f;

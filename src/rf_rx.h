@@ -36,6 +36,14 @@ typedef struct
   uint16_t refl_mag;      /* Amplitud I/Q de la reflexion en Puerto 1 (REFL)         */
 } rf_rx_s11_t;
 
+typedef struct
+{
+  float    re;            /* Parte real de M21 = Z_thru / Z_ref (coherente en fase)  */
+  float    im;            /* Parte imaginaria de M21 = Z_thru / Z_ref                */
+  uint16_t ref_mag;       /* Amplitud I/Q de la referencia interna ECAL_OPEN         */
+  uint16_t thru_mag;      /* Amplitud I/Q de la transmision en Puerto 2 (THRU)       */
+} rf_rx_s21_t;
+
 /**
   * @brief  Inicializa switches RF, BBGAIN (PB15/PB14), ADC1 (PA0) calibrado,
   *         DMA1_Ch1, tabla sen/cos de 12 kHz, ADF4350 TX/RX y Si5351A.
@@ -68,6 +76,18 @@ uint8_t rf_rx_set_freq(uint32_t freq_hz);
 uint8_t rf_rx_is_adf_active(void);
 
 /**
+  * @brief  Devuelve 1 si la ultima llamada a rf_rx_set_freq() conmuto de sintetizador
+  *         (ej. cruce 140 MHz Si5351A -> ADF4350 a mitad de barrido).
+  */
+uint8_t rf_rx_synth_just_switched(void);
+
+/**
+  * @brief  Tiempo recomendado de estabilizacion (ms) tras rf_rx_set_freq(),
+  *         asegurando 12 ms en cualquier transicion Si5351A -> ADF4350.
+  */
+uint32_t rf_rx_recommended_settle_ms(uint8_t is_first_point);
+
+/**
   * @brief  Captura muestras de la senal IF (12 kHz) en PA0 por ADC1+DMA1_Ch1 y calcula
   *         la magnitud I/Q coherente, el pico-a-pico crudo y el nivel DC.
   */
@@ -82,5 +102,25 @@ void rf_rx_measure(rf_rx_result_t *out, uint8_t averages);
   * @param  averages  Numero de pares coherentes (REF+REFL) a promediar (>= 1).
   */
 void rf_rx_measure_s11(rf_rx_s11_t *out, uint8_t averages);
+
+/**
+  * @brief  Mide la transmision compleja S21 cruda (M21 = Z_thru / Z_ref) manteniendo
+  *         coherencia exacta de fase de la IF (12 kHz) mediante DMA1_Ch1 circular
+  *         continuo en ping-pong (2 x 125 muestras = 4 ciclos exactos por mitad)
+  *         entre RF_PATH_ECAL_OPEN y RF_PATH_THRU (Puerto 2: PA8=0, PA9=1, PC13=0, PC14=0).
+  * @param  out       Vector complejo M21 promediado y amplitudes de referencia/thru.
+  * @param  averages  Numero de pares coherentes (REF+THRU) a promediar (>= 1).
+  */
+void rf_rx_measure_s21(rf_rx_s21_t *out, uint8_t averages);
+
+/**
+  * @brief  Mide simultaneamente S11 (Puerto 1 REFL) y S21 (Puerto 2 THRU) en una
+  *         unica rafaga DMA1_Ch1 circular continua (21 bloques = 7.000 ms por promedio):
+  *         ECAL_OPEN (3+4) -> REFL (3+4) -> THRU (3+4), reutilizando el mismo Z_ref.
+  * @param  s11_out   Vector complejo M11 = Z_refl / Z_ref (puede ser NULL).
+  * @param  s21_out   Vector complejo M21 = Z_thru / Z_ref (puede ser NULL).
+  * @param  averages  Numero de tripletas coherentes a promediar (>= 1).
+  */
+void rf_rx_measure_s11_s21(rf_rx_s11_t *s11_out, rf_rx_s21_t *s21_out, uint8_t averages);
 
 #endif /* __RF_RX_H */

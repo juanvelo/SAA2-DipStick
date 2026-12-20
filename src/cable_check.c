@@ -165,26 +165,86 @@ static uint8_t cab_any_slot_valid(void)
   return 0U;
 }
 
-/* ==================== Dibujo de pantalla principal 06 Cable ==================== */
+/* ==================== Dibujo de pantalla principal 06 Cable (320x240 / 480x320) ==================== */
 
-#define CB_LEFT_W     144U
-#define CB_RIGHT_X    150U
-#define CB_ROW_H      24U
+#ifdef TARGET_SAA2N
+#define CB_BODY_Y       DT_STATUS_H
+#define CB_BODY_H       192U
+#define CB_LEFT_W       210U
+#define CB_LPAD_X       14U
+#define CB_RIGHT_X      220U
+#define CB_ROW_H        32U
+#define CB_ROW_LBL_OFF  4U
+#define CB_ROW_VAL_OFF  17U
+#define CB_HDR_Y        30U
+#define CB_VAL_Y        48U
+#define CB_UNIT_Y       84U
+#define CB_VERD_Y       106U
+#define CB_RULE_Y       142U
+#define CB_DLY_Y        156U
+#define CB_HINT_Y       178U
+#define CB_SEP_Y        216U
+#define CB_HELP1_Y      228U
+#define CB_HELP2_Y      248U
+#define CB_PROG_LBL_Y   226U
+#define CB_PROG_X       16U
+#define CB_PROG_Y       244U
+#define CB_PROG_W       448U
+#define CB_PROG_H       22U
+#define VF_LIST_Y       28U
+#define VF_ROW_H        38U
+#define VF_VAL_X        290U
+#define VF_SPLIT_X      340U
+#define VF_HELP_Y       264U
+#else
+#define CB_BODY_Y       20U
+#define CB_BODY_H       144U
+#define CB_LEFT_W       144U
+#define CB_LPAD_X       10U
+#define CB_RIGHT_X      150U
+#define CB_ROW_H        24U
+#define CB_ROW_LBL_OFF  2U
+#define CB_ROW_VAL_OFF  12U
+#define CB_HDR_Y        24U
+#define CB_VAL_Y        38U
+#define CB_UNIT_Y       66U
+#define CB_VERD_Y       82U
+#define CB_RULE_Y       108U
+#define CB_DLY_Y        118U
+#define CB_HINT_Y       136U
+#define CB_SEP_Y        164U
+#define CB_HELP1_Y      172U
+#define CB_HELP2_Y      188U
+#define CB_PROG_LBL_Y   168U
+#define CB_PROG_X       10U
+#define CB_PROG_Y       184U
+#define CB_PROG_W       300U
+#define CB_PROG_H       18U
+#define VF_LIST_Y       24U
+#define VF_ROW_H        28U
+#define VF_VAL_X        190U
+#define VF_SPLIT_X      245U
+#define VF_HELP_Y       196U
+#endif
 
 static void cab_draw_progress(uint32_t cur, uint32_t total, const char *label)
 {
   const dt_theme_t *T = theme_current();
-  ili9341_draw_string(10U, 168U, label, T->accent_text, T->bg, 1U);
-  ili9341_draw_rect(10U, 184U, 300U, 18U, T->accent);
-  uint16_t fill = (total > 0U) ? (uint16_t)((cur * 296U) / total) : 0U;
-  if (fill > 296U) { fill = 296U; }
+  const uint16_t inner_w = (uint16_t)(CB_PROG_W - 4U);
+  const uint16_t inner_h = (uint16_t)(CB_PROG_H - 4U);
+
+  ili9341_draw_string(CB_PROG_X, CB_PROG_LBL_Y, label, T->accent_text, T->bg, 1U);
+  ili9341_draw_rect(CB_PROG_X, CB_PROG_Y, CB_PROG_W, CB_PROG_H, T->accent);
+  uint16_t fill = (total > 0U) ? (uint16_t)((cur * inner_w) / total) : 0U;
+  if (fill > inner_w) { fill = inner_w; }
   if (fill > 0U)
   {
-    ili9341_fill_rect(12U, 186U, fill, 14U, T->good);
+    ili9341_fill_rect((uint16_t)(CB_PROG_X + 2U), (uint16_t)(CB_PROG_Y + 2U), fill, inner_h, T->good);
   }
-  if (fill < 296U)
+  if (fill < inner_w)
   {
-    ili9341_fill_rect((uint16_t)(12U + fill), 186U, (uint16_t)(296U - fill), 14U, T->bg);
+    ili9341_fill_rect((uint16_t)(CB_PROG_X + 2U + fill), (uint16_t)(CB_PROG_Y + 2U),
+                      (uint16_t)(inner_w - fill), inner_h, T->bg);
   }
 }
 
@@ -198,10 +258,10 @@ static void cab_draw_main(void)
   ili9341_fill_screen(T->bg);
   ui_dt_status_bar(TR(STR_HDR_CABLE), g_cab_presets[g_preset_idx].name, g_has_cal, 0U);
 
-  /* ---- Mitad izquierda: Longitud grande, estado y retardo (x = 0..143, y = 20..163) ---- */
-  ili9341_fill_rect(0U, 20U, CB_LEFT_W, 144U, T->panel);
-  ili9341_fill_rect(0U, 20U, 4U, 144U, T->accent);
-  ili9341_fill_rect(CB_LEFT_W, 20U, 1U, 144U, T->border);
+  /* ---- Mitad izquierda: Longitud grande, estado y retardo ---- */
+  ili9341_fill_rect(0U, CB_BODY_Y, CB_LEFT_W, CB_BODY_H, T->panel);
+  ili9341_fill_rect(0U, CB_BODY_Y, 4U, CB_BODY_H, T->accent);
+  ili9341_fill_rect(CB_LEFT_W, CB_BODY_Y, 1U, CB_BODY_H, T->border);
 
   uint8_t ok      = ((g_res.flags & CAB_FLAG_VALID) != 0U &&
                      (g_res.flags & CAB_FLAG_LOADED) == 0U &&
@@ -210,7 +270,7 @@ static void cab_draw_main(void)
   uint8_t loaded  = ((g_res.flags & CAB_FLAG_LOADED) != 0U) ? 1U : 0U;
   uint8_t alias   = ((g_res.flags & CAB_FLAG_ALIAS) != 0U) ? 1U : 0U;
 
-  ili9341_draw_string(10U, 24U, (ok && shorted) ? TR(STR_CAB_DIST_SHORT) : TR(STR_CAB_LENGTH),
+  ili9341_draw_string(CB_LPAD_X, CB_HDR_Y, (ok && shorted) ? TR(STR_CAB_DIST_SHORT) : TR(STR_CAB_LENGTH),
                       T->muted, T->panel, 1U);
 
   if (ok)
@@ -222,77 +282,78 @@ static void cab_draw_main(void)
     uint8_t dec = (primary < 10.0f) ? 2U : ((primary < 100.0f) ? 1U : 0U);
     p = c_fixed(buf, 0U, sizeof(buf), primary, dec);
     c_pad(buf, p, 5U);
-    ili9341_draw_string(10U, 38U, buf, T->strong, T->panel, 3U);
+    ili9341_draw_string(CB_LPAD_X, CB_VAL_Y, buf, T->strong, T->panel, 3U);
 
     /* Unidad primaria + conversion secundaria */
     p = c_str(buf, 0U, sizeof(buf), g_use_feet ? "ft  (" : "m   (");
     p = c_fixed(buf, p, sizeof(buf), second, (second < 10.0f) ? 2U : 1U);
     p = c_str(buf, p, sizeof(buf), g_use_feet ? " m)" : " ft)");
     c_pad(buf, p, 16U);
-    ili9341_draw_string(10U, 66U, buf, T->accent_text, T->panel, 1U);
+    ili9341_draw_string(CB_LPAD_X, CB_UNIT_Y, buf, T->accent_text, T->panel, 1U);
 
     /* Veredicto del extremo */
-    ili9341_draw_string(10U, 82U, shorted ? TR(STR_CAB_SHORT_2X) : TR(STR_CAB_OPEN_2X),
+    ili9341_draw_string(CB_LPAD_X, CB_VERD_Y, shorted ? TR(STR_CAB_SHORT_2X) : TR(STR_CAB_OPEN_2X),
                         shorted ? T->warn : T->good, T->panel, 2U);
 
-    ili9341_fill_rect(8U, 108U, 128U, 1U, T->rule);
+    ili9341_fill_rect(8U, CB_RULE_Y, (uint16_t)(CB_LEFT_W - 16U), 1U, T->rule);
 
     p = c_str(buf, 0U, sizeof(buf), TR(STR_CAB_DLY_PFX));
     p = c_fixed(buf, p, sizeof(buf), g_res.delay_s * 0.5e9f, 1U);
     p = c_str(buf, p, sizeof(buf), " ns");
     c_pad(buf, p, 16U);
-    ili9341_draw_string(10U, 118U, buf, T->text, T->panel, 1U);
+    ili9341_draw_string(CB_LPAD_X, CB_DLY_Y, buf, T->text, T->panel, 1U);
 
-    ili9341_draw_string(10U, 136U, shorted ? TR(STR_CAB_FAULT_HINT) : TR(STR_CAB_OPEN_OK),
+    ili9341_draw_string(CB_LPAD_X, CB_HINT_Y, shorted ? TR(STR_CAB_FAULT_HINT) : TR(STR_CAB_OPEN_OK),
                         shorted ? T->warn : T->muted, T->panel, 1U);
   }
   else
   {
-    ili9341_draw_string(10U, 38U, "----", T->muted, T->panel, 3U);
+    ili9341_draw_string(CB_LPAD_X, CB_VAL_Y, "----", T->muted, T->panel, 3U);
     if (loaded)
     {
-      ili9341_draw_string(10U, 82U, TR(STR_CAB_LOAD50_2X), T->warn, T->panel, 2U);
-      ili9341_fill_rect(8U, 108U, 128U, 1U, T->rule);
-      ili9341_draw_string(10U, 118U, TR(STR_CAB_ANT_LOAD1), T->warn,  T->panel, 1U);
-      ili9341_draw_string(10U, 134U, TR(STR_CAB_ANT_LOAD2), T->muted, T->panel, 1U);
+      ili9341_draw_string(CB_LPAD_X, CB_VERD_Y, TR(STR_CAB_LOAD50_2X), T->warn, T->panel, 2U);
+      ili9341_fill_rect(8U, CB_RULE_Y, (uint16_t)(CB_LEFT_W - 16U), 1U, T->rule);
+      ili9341_draw_string(CB_LPAD_X, CB_DLY_Y,  TR(STR_CAB_ANT_LOAD1), T->warn,  T->panel, 1U);
+      ili9341_draw_string(CB_LPAD_X, CB_HINT_Y, TR(STR_CAB_ANT_LOAD2), T->muted, T->panel, 1U);
     }
     else if (alias)
     {
-      ili9341_draw_string(10U, 82U, TR(STR_CAB_LONG_2X), T->warn, T->panel, 2U);
-      ili9341_fill_rect(8U, 108U, 128U, 1U, T->rule);
-      ili9341_draw_string(10U, 118U, TR(STR_CAB_ALIAS1), T->warn,  T->panel, 1U);
-      ili9341_draw_string(10U, 134U, TR(STR_CAB_ALIAS2), T->muted, T->panel, 1U);
+      ili9341_draw_string(CB_LPAD_X, CB_VERD_Y, TR(STR_CAB_LONG_2X), T->warn, T->panel, 2U);
+      ili9341_fill_rect(8U, CB_RULE_Y, (uint16_t)(CB_LEFT_W - 16U), 1U, T->rule);
+      ili9341_draw_string(CB_LPAD_X, CB_DLY_Y,  TR(STR_CAB_ALIAS1), T->warn,  T->panel, 1U);
+      ili9341_draw_string(CB_LPAD_X, CB_HINT_Y, TR(STR_CAB_ALIAS2), T->muted, T->panel, 1U);
     }
     else
     {
-      ili9341_draw_string(10U, 82U, TR(STR_CAB_READY_2X), T->muted, T->panel, 2U);
-      ili9341_fill_rect(8U, 108U, 128U, 1U, T->rule);
-      ili9341_draw_string(10U, 118U, TR(STR_CAB_CONN1), T->text,  T->panel, 1U);
-      ili9341_draw_string(10U, 134U, TR(STR_CAB_CONN2), T->muted, T->panel, 1U);
+      ili9341_draw_string(CB_LPAD_X, CB_VERD_Y, TR(STR_CAB_READY_2X), T->muted, T->panel, 2U);
+      ili9341_fill_rect(8U, CB_RULE_Y, (uint16_t)(CB_LEFT_W - 16U), 1U, T->rule);
+      ili9341_draw_string(CB_LPAD_X, CB_DLY_Y,  TR(STR_CAB_CONN1), T->text,  T->panel, 1U);
+      ili9341_draw_string(CB_LPAD_X, CB_HINT_Y, TR(STR_CAB_CONN2), T->muted, T->panel, 1U);
     }
   }
 
-  /* ---- Mitad derecha: VF + Extremo + 4 perdidas (x = 145..319, y = 20..163) ---- */
+  /* ---- Mitad derecha: VF + Extremo + 4 perdidas ---- */
   for (uint8_t r = 0U; r < 6U; r++)
   {
-    uint16_t ry = (uint16_t)(20U + r * CB_ROW_H);
+    uint16_t ry = (uint16_t)(CB_BODY_Y + r * CB_ROW_H);
     const char *lbl;
     if (r == 0U)      { lbl = TR(STR_CAB_LBL_VF); }
     else if (r == 1U) { lbl = TR(STR_CAB_LBL_FAR_END); }
     else              { lbl = TR(g_loss_label_ids[r - 2U]); }
 
-    ili9341_draw_string(CB_RIGHT_X, (uint16_t)(ry + 2U), lbl, T->muted, T->bg, 1U);
+    ili9341_draw_string(CB_RIGHT_X, (uint16_t)(ry + CB_ROW_LBL_OFF), lbl, T->muted, T->bg, 1U);
     ili9341_fill_rect((uint16_t)(CB_LEFT_W + 1U), (uint16_t)(ry + CB_ROW_H - 1U),
                       (uint16_t)(LCD_WIDTH - CB_LEFT_W - 1U), 1U, T->rule);
   }
-  ili9341_draw_rect((uint16_t)(CB_LEFT_W + 2U), 21U, (uint16_t)(LCD_WIDTH - CB_LEFT_W - 4U), 22U, T->accent);
+  ili9341_draw_rect((uint16_t)(CB_LEFT_W + 2U), (uint16_t)(CB_BODY_Y + 1U),
+                    (uint16_t)(LCD_WIDTH - CB_LEFT_W - 4U), (uint16_t)(CB_ROW_H - 2U), T->accent);
 
   /* Fila 0: Coax + VF */
   p = c_str(buf, 0U, sizeof(buf), g_cab_presets[g_preset_idx].name);
   p = c_str(buf, p, sizeof(buf), "  VF ");
   p = c_fixed(buf, p, sizeof(buf), cab_active_vf(), 2U);
   c_pad(buf, p, 20U);
-  ili9341_draw_string(CB_RIGHT_X, 32U, buf, T->accent_text, T->bg, 1U);
+  ili9341_draw_string(CB_RIGHT_X, (uint16_t)(CB_BODY_Y + CB_ROW_VAL_OFF), buf, T->accent_text, T->bg, 1U);
 
   /* Fila 1: Estado del extremo */
   const char *end_str = "---";
@@ -302,12 +363,12 @@ static void cab_draw_main(void)
   else if (alias)  { end_str = TR(STR_CAB_END_ALIAS);  end_col = T->warn; }
   p = c_str(buf, 0U, sizeof(buf), end_str);
   c_pad(buf, p, 20U);
-  ili9341_draw_string(CB_RIGHT_X, 56U, buf, end_col, T->bg, 1U);
+  ili9341_draw_string(CB_RIGHT_X, (uint16_t)(CB_BODY_Y + CB_ROW_H + CB_ROW_VAL_OFF), buf, end_col, T->bg, 1U);
 
   /* Filas 2..5: Perdida de ida (RL/2) en 14, 28, 146, 435 MHz */
   for (uint8_t k = 0U; k < CAB_LOSS_FREQS; k++)
   {
-    uint16_t vy = (uint16_t)(80U + k * CB_ROW_H);
+    uint16_t vy = (uint16_t)(CB_BODY_Y + (2U + k) * CB_ROW_H + CB_ROW_VAL_OFF);
     if (!loaded && g_loss_db[k] >= 0.0f)
     {
       p = c_fixed(buf, 0U, sizeof(buf), g_loss_db[k], 2U);
@@ -322,22 +383,22 @@ static void cab_draw_main(void)
     }
   }
 
-  /* ---- Franja inferior de ayuda / estado (y = 164..213) ---- */
-  ili9341_fill_rect(0U, 164U, LCD_WIDTH, 1U, T->border);
+  /* ---- Franja inferior de ayuda / estado ---- */
+  ili9341_fill_rect(0U, CB_SEP_Y, LCD_WIDTH, 1U, T->border);
   if (g_no_cal_err || !g_has_cal)
   {
-    ili9341_draw_string(10U, 172U, TR(STR_CAB_NOCAL1), T->warn,  T->bg, 1U);
-    ili9341_draw_string(10U, 188U, TR(STR_CAB_NOCAL2), T->muted, T->bg, 1U);
+    ili9341_draw_string(CB_LPAD_X, CB_HELP1_Y, TR(STR_CAB_NOCAL1), T->warn,  T->bg, 1U);
+    ili9341_draw_string(CB_LPAD_X, CB_HELP2_Y, TR(STR_CAB_NOCAL2), T->muted, T->bg, 1U);
   }
   else if (loaded)
   {
-    ili9341_draw_string(10U, 172U, TR(STR_CAB_LOADED1), T->warn,  T->bg, 1U);
-    ili9341_draw_string(10U, 188U, TR(STR_CAB_LOADED2), T->muted, T->bg, 1U);
+    ili9341_draw_string(CB_LPAD_X, CB_HELP1_Y, TR(STR_CAB_LOADED1), T->warn,  T->bg, 1U);
+    ili9341_draw_string(CB_LPAD_X, CB_HELP2_Y, TR(STR_CAB_LOADED2), T->muted, T->bg, 1U);
   }
   else
   {
-    ili9341_draw_string(10U, 172U, TR(STR_CAB_HELP1), T->para,  T->bg, 1U);
-    ili9341_draw_string(10U, 188U, TR(STR_CAB_HELP2), T->muted, T->bg, 1U);
+    ili9341_draw_string(CB_LPAD_X, CB_HELP1_Y, TR(STR_CAB_HELP1), T->para,  T->bg, 1U);
+    ili9341_draw_string(CB_LPAD_X, CB_HELP2_Y, TR(STR_CAB_HELP2), T->muted, T->bg, 1U);
   }
 
   input_set_softkey_count(4U);
@@ -346,12 +407,10 @@ static void cab_draw_main(void)
 
 /* ==================== Sub-pantalla Selector de VF / Ajuste fino ==================== */
 
-#define VF_LIST_Y   24U
-#define VF_ROW_H    28U
-
 static void cab_draw_vf_picker(void)
 {
   const dt_theme_t *T = theme_current();
+  const uint16_t ty_off = (uint16_t)((VF_ROW_H - 8U) / 2U);
   char buf[24];
 
   ili9341_fill_screen(T->bg);
@@ -370,7 +429,7 @@ static void cab_draw_vf_picker(void)
       ili9341_fill_rect(0U, y, 5U, (uint16_t)(VF_ROW_H - 1U), T->accent);
     }
 
-    ili9341_draw_string(14U, (uint16_t)(y + 10U), g_cab_presets[r].name,
+    ili9341_draw_string(14U, (uint16_t)(y + ty_off), g_cab_presets[r].name,
                         is_sel ? T->accent_text : T->strong, bg, 1U);
 
     uint8_t vf_hh = (g_cab_presets[r].vf_hh != 0U) ? g_cab_presets[r].vf_hh : g_custom_vf_hh;
@@ -380,11 +439,11 @@ static void cab_draw_vf_picker(void)
     {
       p = c_str(buf, p, sizeof(buf), "  [-/+]");
     }
-    ili9341_draw_string(190U, (uint16_t)(y + 10U), buf,
+    ili9341_draw_string(VF_VAL_X, (uint16_t)(y + ty_off), buf,
                         is_sel ? T->strong : T->muted, bg, 1U);
   }
 
-  ili9341_draw_string(14U, 196U, TR(STR_CAB_VF_HELP), T->muted, T->bg, 1U);
+  ili9341_draw_string(14U, VF_HELP_Y, TR(STR_CAB_VF_HELP), T->muted, T->bg, 1U);
   input_set_softkey_count(4U);
   if (g_vf_sel == (CAB_PRESET_COUNT - 1U))
   {
@@ -591,7 +650,8 @@ static void cab_run_measurement(void (*delay_fn)(uint32_t))
 
   g_no_cal_err = 0U;
   const dt_theme_t *T = theme_current();
-  ili9341_fill_rect(0U, 165U, LCD_WIDTH, 48U, T->bg);
+  ili9341_fill_rect(0U, (uint16_t)(CB_SEP_Y + 1U), LCD_WIDTH,
+                    (uint16_t)(DT_KEYS_Y - CB_SEP_Y - 2U), T->bg);
 
   uint32_t total_pts = (uint32_t)sweeps * CAL_OSL_MAX_POINTS;
   uint32_t done_pts  = 0U;
@@ -713,8 +773,8 @@ cable_act_t cable_check_handle(input_event_t ev, uint32_t now_ms, void (*delay_f
           if (g_vf_sel == row)
           {
             /* Toque en mitad izquierda/derecha de Manual ajusta -/+0.01 */
-            if (ev.x < 245U && g_custom_vf_hh > 50U)      { g_custom_vf_hh--; }
-            else if (ev.x >= 245U && g_custom_vf_hh < 99U){ g_custom_vf_hh++; }
+            if (ev.x < VF_SPLIT_X && g_custom_vf_hh > 50U)      { g_custom_vf_hh--; }
+            else if (ev.x >= VF_SPLIT_X && g_custom_vf_hh < 99U){ g_custom_vf_hh++; }
           }
           g_vf_sel = row;
           cab_draw_vf_picker();
@@ -793,7 +853,7 @@ cable_act_t cable_check_handle(input_event_t ev, uint32_t now_ms, void (*delay_f
   if (ev.type == IN_TAP)
   {
     /* Tocar fila COAX/VF abre el selector */
-    if (ev.x > CB_LEFT_W && ev.y >= 20U && ev.y < 44U)
+    if (ev.x > CB_LEFT_W && ev.y >= CB_BODY_Y && ev.y < (uint16_t)(CB_BODY_Y + CB_ROW_H))
     {
       g_vf_sel       = g_preset_idx;
       g_in_vf_picker = 1U;

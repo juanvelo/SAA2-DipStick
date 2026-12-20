@@ -156,12 +156,17 @@ static void spi1_hw_init(void)
   gpio_init(GPIOB, &gpio_init_struct);
 
   /* Configura SPI1 en Modo 3 (CPOL=1, CPHA=2EDGE), Master, 8 bits, CS por SW.
-     Con APB2 = 120 MHz, DIV_8 = 15 MHz (estable y dentro del limite del AT32/ILI9341). */
+     SAA2N: APB2 / 4 = 30 MHz (SAA2N_original.bin off 0x0F050).
+     SAA2 : APB2 / 8 = 15 MHz (estable en ILI9341). */
   spi_i2s_reset(SPI1);
   spi_default_para_init(&spi_init_struct);
   spi_init_struct.transmission_mode      = SPI_TRANSMIT_FULL_DUPLEX;
   spi_init_struct.master_slave_mode      = SPI_MODE_MASTER;
+#ifdef TARGET_SAA2N
+  spi_init_struct.mclk_freq_division     = SPI_MCLK_DIV_4;
+#else
   spi_init_struct.mclk_freq_division     = SPI_MCLK_DIV_8;
+#endif
   spi_init_struct.first_bit_transmission = SPI_FIRST_BIT_MSB;
   spi_init_struct.frame_bit_num          = SPI_FRAME_8BIT;
   spi_init_struct.clock_polarity         = SPI_CLOCK_POLARITY_HIGH;
@@ -174,12 +179,62 @@ static void spi1_hw_init(void)
 
 void ili9341_init(void (*delay_ms_fn)(uint32_t ms))
 {
+#ifdef TARGET_SAA2N
+  /* Secuencia ST7796S 480x320 extraida de SAA2N_original.bin (0x08014500 / off 0x10500) */
+  static const uint8_t p_b0[] = { 0x00U };
+  static const uint8_t p_b1[] = { 0x50U, 0x10U };
+  static const uint8_t p_b4[] = { 0x02U };
+  static const uint8_t p_b6[] = { 0x02U, 0x02U, 0x3BU };
+  static const uint8_t p_b7[] = { 0xC6U };
+  static const uint8_t p_c0[] = { 0x17U, 0x15U };
+  static const uint8_t p_c1[] = { 0x41U };
+  static const uint8_t p_c5[] = { 0x00U, 0x12U, 0x80U };
+  static const uint8_t p_36[] = { 0xE8U }; /* Paisaje 480x320 rotado 180 deg (off 0x0F83A) */
+  static const uint8_t p_3a[] = { 0x55U }; /* 16-bit RGB565 */
+  static const uint8_t p_e0[] = {
+    0x00U, 0x03U, 0x09U, 0x08U, 0x16U, 0x0AU, 0x3FU, 0x78U,
+    0x4CU, 0x09U, 0x0AU, 0x08U, 0x16U, 0x1AU, 0x0FU
+  };
+  static const uint8_t p_e1[] = {
+    0x00U, 0x16U, 0x19U, 0x03U, 0x0FU, 0x05U, 0x32U, 0x45U,
+    0x46U, 0x04U, 0x0EU, 0x0DU, 0x35U, 0x37U, 0x0FU
+  };
+
+  spi1_hw_init();
+
+  /* Reset por software (no existe pin fisico LCD_RESET en la SAA-2N) */
+  lcd_write_cmd(0x01U, 0, 0U);
+  delay_ms_fn(120U);
+
+  lcd_write_cmd(0x28U, 0, 0U); /* DISPOFF */
+  lcd_write_cmd(0xB0U, p_b0, sizeof(p_b0));
+  lcd_write_cmd(0xB1U, p_b1, sizeof(p_b1));
+  lcd_write_cmd(0xB4U, p_b4, sizeof(p_b4));
+  lcd_write_cmd(0xB6U, p_b6, sizeof(p_b6));
+  lcd_write_cmd(0xB7U, p_b7, sizeof(p_b7));
+  lcd_write_cmd(0xC0U, p_c0, sizeof(p_c0));
+  lcd_write_cmd(0xC1U, p_c1, sizeof(p_c1));
+  lcd_write_cmd(0xC5U, p_c5, sizeof(p_c5));
+  lcd_write_cmd(0x36U, p_36, sizeof(p_36));
+  lcd_write_cmd(0x3AU, p_3a, sizeof(p_3a));
+  lcd_write_cmd(0xE0U, p_e0, sizeof(p_e0));
+  lcd_write_cmd(0xE1U, p_e1, sizeof(p_e1));
+
+  lcd_write_cmd(0x11U, 0, 0U); /* SLPOUT */
+  delay_ms_fn(120U);
+
+  /* Limpia toda la GRAM nativa 480x320 antes de encender la pantalla */
+  ili9341_fill_screen(RGB565_BLACK);
+
+  lcd_write_cmd(0x29U, 0, 0U); /* DISPON */
+  delay_ms_fn(20U);
+#else
   /* Secuencia exacta de inicializacion extraida de 0x080148D0 (PINOUT.md) */
   static const uint8_t p_c0[] = { 0x23U };
   static const uint8_t p_c1[] = { 0x10U };
   static const uint8_t p_c5[] = { 0x3EU, 0x28U };
   static const uint8_t p_c7[] = { 0xBEU };
-  static const uint8_t p_36[] = { 0xE8U }; /* Paisaje 320x240 rotado 180° (MY=1, MX=1, MV=1, BGR=1) */
+  static const uint8_t p_36[] = { 0xE8U }; /* Paisaje 320x240 rotado 180 deg (MY=1, MX=1, MV=1, BGR=1) */
   static const uint8_t p_3a[] = { 0x55U }; /* 16-bit RGB565 */
   static const uint8_t p_b1[] = { 0x00U, 0x18U };
   static const uint8_t p_26[] = { 0x01U };
@@ -221,6 +276,7 @@ void ili9341_init(void (*delay_ms_fn)(uint32_t ms))
 
   lcd_write_cmd(0x29U, 0, 0U); /* DISPON */
   delay_ms_fn(20U);
+#endif
 }
 
 void ili9341_draw_pixel(uint16_t x, uint16_t y, uint16_t color)

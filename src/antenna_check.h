@@ -14,10 +14,17 @@
 #include <stdint.h>
 #include "cal_osl.h"
 
+#ifdef TARGET_SAA2N
+#define AC_GRAPH_X       12U
+#define AC_GRAPH_Y       194U
+#define AC_GRAPH_W       456U
+#define AC_GRAPH_H       74U
+#else
 #define AC_GRAPH_X       8U
 #define AC_GRAPH_Y       145U
 #define AC_GRAPH_W       304U
 #define AC_GRAPH_H       55U
+#endif
 
 typedef struct
 {

@@ -297,6 +297,66 @@ static void ac_draw_mini_graph(uint8_t band_idx, uint32_t target_hz,
   ili9341_draw_rect(AC_GRAPH_X, AC_GRAPH_Y, AC_GRAPH_W, AC_GRAPH_H, T->border);
 }
 
+/* ==================== Geometria de Antenna Check (320x240 / 480x320) ==================== */
+
+#ifdef TARGET_SAA2N
+#define AC_TOP_Y         DT_STATUS_H
+#define AC_TOP_H         165U
+#define AC_LEFT_W        216U
+#define AC_LPAD_X        14U
+#define AC_RIGHT_X       226U
+#define AC_ROW_H         32U
+#define AC_ROW_LBL_OFF   4U
+#define AC_ROW_VAL_OFF   16U
+#define AC_SWR_LBL_Y     28U
+#define AC_SWR_VAL_Y     46U
+#define AC_SWR_SCALE     4U
+#define AC_VERD_Y        86U
+#define AC_STAR_Y        112U
+#define AC_STAR_W        22U
+#define AC_STAR_H        14U
+#define AC_STAR_STEP     28U
+#define AC_RULE_Y        136U
+#define AC_GUIDE1_Y      146U
+#define AC_GUIDE2_Y      166U
+#define AC_MODE_X        222U
+#define AC_MODE_Y        154U
+#define AC_MODE_W        252U
+#define AC_MODE_H        32U
+#define AC_MODE_L1_Y     158U
+#define AC_MODE_L2_Y     171U
+#define AC_SEP_Y         189U
+#define AC_AXIS_Y        272U
+#else
+#define AC_TOP_Y         20U
+#define AC_TOP_H         122U
+#define AC_LEFT_W        146U
+#define AC_LPAD_X        10U
+#define AC_RIGHT_X       153U
+#define AC_ROW_H         24U
+#define AC_ROW_LBL_OFF   2U
+#define AC_ROW_VAL_OFF   12U
+#define AC_SWR_LBL_Y     24U
+#define AC_SWR_VAL_Y     37U
+#define AC_SWR_SCALE     3U
+#define AC_VERD_Y        66U
+#define AC_STAR_Y        88U
+#define AC_STAR_W        12U
+#define AC_STAR_H        12U
+#define AC_STAR_STEP     16U
+#define AC_RULE_Y        106U
+#define AC_GUIDE1_Y      111U
+#define AC_GUIDE2_Y      125U
+#define AC_MODE_X        149U
+#define AC_MODE_Y        116U
+#define AC_MODE_W        169U
+#define AC_MODE_H        25U
+#define AC_MODE_L1_Y     118U
+#define AC_MODE_L2_Y     129U
+#define AC_SEP_Y         142U
+#define AC_AXIS_Y        203U
+#endif
+
 static void ac_draw_target_row(uint8_t mode, uint32_t target_hz)
 {
   const dt_theme_t *T = theme_current();
@@ -308,13 +368,13 @@ static void ac_draw_target_row(uint8_t mode, uint32_t target_hz)
   p = append_str(buf, p, sizeof(buf), mn);
   p = append_str(buf, p, sizeof(buf), "]");
   pad_fixed(buf, p, 19U);
-  ili9341_draw_string(153U, 118U, buf, T->muted, T->bg, 1U);
+  ili9341_draw_string(AC_RIGHT_X, AC_MODE_L1_Y, buf, T->muted, T->bg, 1U);
 
   /* Valor de frecuencia objetivo (3 decimales fijos en MHz) */
   p = append_mhz3(buf, 0U, sizeof(buf), target_hz);
   p = append_str(buf, p, sizeof(buf), " MHz");
   pad_fixed(buf, p, 19U);
-  ili9341_draw_string(153U, 129U, buf, T->accent_text, T->bg, 1U);
+  ili9341_draw_string(AC_RIGHT_X, AC_MODE_L2_Y, buf, T->accent_text, T->bg, 1U);
 }
 
 void antenna_check_draw_static(uint8_t band_idx, uint8_t mode, uint32_t target_hz,
@@ -327,14 +387,14 @@ void antenna_check_draw_static(uint8_t band_idx, uint8_t mode, uint32_t target_h
   ili9341_fill_screen(T->bg);
   ui_dt_status_bar(TR(STR_HDR_ANTENNA), bands_name(band_idx), cal_ok, hold);
 
-  /* Mitad izquierda (x = 0..146, y = 20..141) */
-  ili9341_fill_rect(0U, 20U, 146U, 122U, T->panel);
-  ili9341_fill_rect(0U, 20U, 4U, 122U, T->accent);
-  ili9341_fill_rect(146U, 20U, 1U, 122U, T->border);
-  ili9341_draw_string(10U, 24U, TR(STR_AC_SWR_TARGET), T->muted, T->panel, 1U);
-  ili9341_draw_string(10U, 40U, "----", T->muted, T->panel, 3U);
-  ili9341_fill_rect(8U, 106U, 132U, 1U, T->rule);
-  ili9341_draw_string(10U, 112U, TR(STR_SWEEPING), T->muted, T->panel, 1U);
+  /* Mitad izquierda */
+  ili9341_fill_rect(0U, AC_TOP_Y, AC_LEFT_W, AC_TOP_H, T->panel);
+  ili9341_fill_rect(0U, AC_TOP_Y, 4U, AC_TOP_H, T->accent);
+  ili9341_fill_rect(AC_LEFT_W, AC_TOP_Y, 1U, AC_TOP_H, T->border);
+  ili9341_draw_string(AC_LPAD_X, AC_SWR_LBL_Y, TR(STR_AC_SWR_TARGET), T->muted, T->panel, 1U);
+  ili9341_draw_string(AC_LPAD_X, AC_SWR_VAL_Y, "----", T->muted, T->panel, AC_SWR_SCALE);
+  ili9341_fill_rect(8U, AC_RULE_Y, (uint16_t)(AC_LEFT_W - 16U), 1U, T->rule);
+  ili9341_draw_string(AC_LPAD_X, AC_GUIDE1_Y, TR(STR_SWEEPING), T->muted, T->panel, 1U);
 
   /* Mitad derecha: 4 filas + caja OBJETIVO/MODO */
   static const StrId label_ids[4] = {
@@ -342,26 +402,27 @@ void antenna_check_draw_static(uint8_t band_idx, uint8_t mode, uint32_t target_h
   };
   for (uint8_t r = 0U; r < 4U; r++)
   {
-    uint16_t ry = (uint16_t)(20U + r * 24U);
-    ili9341_draw_string(153U, (uint16_t)(ry + 2U), TR(label_ids[r]), T->muted, T->bg, 1U);
-    ili9341_fill_rect(148U, (uint16_t)(ry + 23U), 172U, 1U, T->rule);
+    uint16_t ry = (uint16_t)(AC_TOP_Y + r * AC_ROW_H);
+    ili9341_draw_string(AC_RIGHT_X, (uint16_t)(ry + AC_ROW_LBL_OFF), TR(label_ids[r]), T->muted, T->bg, 1U);
+    ili9341_fill_rect((uint16_t)(AC_LEFT_W + 2U), (uint16_t)(ry + AC_ROW_H - 1U),
+                      (uint16_t)(LCD_WIDTH - AC_LEFT_W - 2U), 1U, T->rule);
   }
-  ili9341_draw_rect(149U, 116U, 169U, 25U, T->accent);
+  ili9341_draw_rect(AC_MODE_X, AC_MODE_Y, AC_MODE_W, AC_MODE_H, T->accent);
   ac_draw_target_row(mode, target_hz);
 
   /* Separador y mini-grafica */
-  ili9341_fill_rect(0U, 142U, LCD_WIDTH, 1U, T->border);
+  ili9341_fill_rect(0U, AC_SEP_Y, LCD_WIDTH, 1U, T->border);
   ac_draw_mini_graph(band_idx, target_hz, 0, 0U, 0);
 
   uint32_t sw_lo = bands_sweep_lo(band_idx);
   uint32_t sw_hi = bands_sweep_hi(band_idx);
   p = append_mhz3(buf, 0U, sizeof(buf), sw_lo);
-  ili9341_draw_string(AC_GRAPH_X, 203U, buf, T->muted, T->bg, 1U);
-  ili9341_draw_string(148U, 203U, "MHz", T->muted, T->bg, 1U);
+  ili9341_draw_string(AC_GRAPH_X, AC_AXIS_Y, buf, T->muted, T->bg, 1U);
+  ili9341_draw_string((uint16_t)(LCD_WIDTH / 2U - 12U), AC_AXIS_Y, "MHz", T->muted, T->bg, 1U);
 
   p = append_mhz3(buf, 0U, sizeof(buf), sw_hi);
   uint16_t rw = (uint16_t)(p * 8U);
-  ili9341_draw_string((uint16_t)(AC_GRAPH_X + AC_GRAPH_W - rw), 203U, buf, T->muted, T->bg, 1U);
+  ili9341_draw_string((uint16_t)(AC_GRAPH_X + AC_GRAPH_W - rw), AC_AXIS_Y, buf, T->muted, T->bg, 1U);
 
   ui_dt_soft_keys("  <  ", TR(STR_SK_BAND), "  >  ", TR(STR_SK_MENU), 3U);
 }
@@ -380,8 +441,8 @@ void antenna_check_update(uint8_t band_idx, uint8_t mode, uint32_t target_hz,
   /* 1. Mitad izquierda: numero grande SWR EN OBJETIVO y veredicto */
   if (an.is_open)
   {
-    ili9341_draw_string(10U, 37U, "----",               T->warn, T->panel, 3U);
-    ili9341_draw_string(10U, 66U, TR(STR_AC_VERD_OPEN), T->warn, T->panel, 2U);
+    ili9341_draw_string(AC_LPAD_X, AC_SWR_VAL_Y, "----",               T->warn, T->panel, AC_SWR_SCALE);
+    ili9341_draw_string(AC_LPAD_X, AC_VERD_Y,    TR(STR_AC_VERD_OPEN), T->warn, T->panel, 2U);
   }
   else
   {
@@ -395,7 +456,7 @@ void antenna_check_update(uint8_t band_idx, uint8_t mode, uint32_t target_hz,
       p = append_str(buf, 0U, sizeof(buf), TR(STR_AC_HIGH_BIG));
       pad_fixed(buf, p, 4U);
     }
-    ili9341_draw_string(10U, 37U, buf, T->strong, T->panel, 3U);
+    ili9341_draw_string(AC_LPAD_X, AC_SWR_VAL_Y, buf, T->strong, T->panel, AC_SWR_SCALE);
 
     const char *tag;
     uint16_t    tc;
@@ -403,27 +464,27 @@ void antenna_check_update(uint8_t band_idx, uint8_t mode, uint32_t target_hz,
     else if (an.swr_target <= 1.5f) { tag = TR(STR_AC_VERD_GOOD); tc = T->good; }
     else if (an.swr_target <= 2.0f) { tag = TR(STR_AC_VERD_OK);   tc = T->text; }
     else                            { tag = TR(STR_AC_VERD_HIGH); tc = T->warn; }
-    ili9341_draw_string(10U, 66U, tag, tc, T->panel, 2U);
+    ili9341_draw_string(AC_LPAD_X, AC_VERD_Y, tag, tc, T->panel, 2U);
   }
 
   /* 5 cuadrados/estrellas */
   for (uint8_t s = 0U; s < 5U; s++)
   {
-    uint16_t sx = (uint16_t)(10U + s * 16U);
+    uint16_t sx = (uint16_t)(AC_LPAD_X + s * AC_STAR_STEP);
     uint16_t sc = (s < an.stars) ? T->accent : T->border;
-    ili9341_fill_rect(sx, 88U, 12U, 12U, sc);
+    ili9341_fill_rect(sx, AC_STAR_Y, AC_STAR_W, AC_STAR_H, sc);
   }
 
   /* Guia de recorte */
   if (an.is_open)
   {
-    ili9341_draw_string(10U, 111U, TR(STR_AC_CHECK_COAX), T->warn,  T->panel, 1U);
-    ili9341_draw_string(10U, 125U, TR(STR_AC_P1_OPEN),    T->muted, T->panel, 1U);
+    ili9341_draw_string(AC_LPAD_X, AC_GUIDE1_Y, TR(STR_AC_CHECK_COAX), T->warn,  T->panel, 1U);
+    ili9341_draw_string(AC_LPAD_X, AC_GUIDE2_Y, TR(STR_AC_P1_OPEN),    T->muted, T->panel, 1U);
   }
   else if (an.is_flat)
   {
-    ili9341_draw_string(10U, 111U, TR(STR_AC_NO_DIP),   T->muted, T->panel, 1U);
-    ili9341_draw_string(10U, 125U, TR(STR_AC_WIDEBAND), T->muted, T->panel, 1U);
+    ili9341_draw_string(AC_LPAD_X, AC_GUIDE1_Y, TR(STR_AC_NO_DIP),   T->muted, T->panel, 1U);
+    ili9341_draw_string(AC_LPAD_X, AC_GUIDE2_Y, TR(STR_AC_WIDEBAND), T->muted, T->panel, 1U);
   }
   else
   {
@@ -455,19 +516,19 @@ void antenna_check_update(uint8_t band_idx, uint8_t mode, uint32_t target_hz,
       p = append_str(buf, p, sizeof(buf), "%");
       pad_fixed(buf, p, 16U);
     }
-    ili9341_draw_string(10U, 111U, buf, gcol, T->panel, 1U);
+    ili9341_draw_string(AC_LPAD_X, AC_GUIDE1_Y, buf, gcol, T->panel, 1U);
 
     if (!cal_ok)
     {
-      ili9341_draw_string(10U, 125U, TR(STR_AC_NO_CAL_APPROX), T->warn, T->panel, 1U);
+      ili9341_draw_string(AC_LPAD_X, AC_GUIDE2_Y, TR(STR_AC_NO_CAL_APPROX), T->warn, T->panel, 1U);
     }
     else if (an.dip_below || an.dip_above)
     {
-      ili9341_draw_string(10U, 125U, TR(STR_AC_DIP_OUT), T->muted, T->panel, 1U);
+      ili9341_draw_string(AC_LPAD_X, AC_GUIDE2_Y, TR(STR_AC_DIP_OUT), T->muted, T->panel, 1U);
     }
     else if (pct < 0.3f)
     {
-      ili9341_draw_string(10U, 125U, TR(STR_AC_RES_OK), T->good, T->panel, 1U);
+      ili9341_draw_string(AC_LPAD_X, AC_GUIDE2_Y, TR(STR_AC_RES_OK), T->good, T->panel, 1U);
     }
     else
     {
@@ -475,14 +536,19 @@ void antenna_check_update(uint8_t band_idx, uint8_t mode, uint32_t target_hz,
       p = append_str(buf, 0U, sizeof(buf), (an.f_dip < target_hz) ? TR(STR_AC_DIP_MINUS) : TR(STR_AC_DIP_PLUS));
       p = append_freq_short(buf, p, sizeof(buf), diff);
       pad_fixed(buf, p, 16U);
-      ili9341_draw_string(10U, 125U, buf, T->muted, T->panel, 1U);
+      ili9341_draw_string(AC_LPAD_X, AC_GUIDE2_Y, buf, T->muted, T->panel, 1U);
     }
   }
 
   /* 2. Mitad derecha: filas compactas */
+  const uint16_t y_best  = (uint16_t)(AC_TOP_Y + 0U * AC_ROW_H + AC_ROW_VAL_OFF);
+  const uint16_t y_z     = (uint16_t)(AC_TOP_Y + 1U * AC_ROW_H + AC_ROW_VAL_OFF);
+  const uint16_t y_bw    = (uint16_t)(AC_TOP_Y + 2U * AC_ROW_H + AC_ROW_VAL_OFF);
+  const uint16_t y_edges = (uint16_t)(AC_TOP_Y + 3U * AC_ROW_H + AC_ROW_VAL_OFF);
+
   if (an.is_open)
   {
-    ili9341_draw_string(153U, 32U, "-                   ", T->muted, T->bg, 1U);
+    ili9341_draw_string(AC_RIGHT_X, y_best, "-                   ", T->muted, T->bg, 1U);
   }
   else
   {
@@ -495,12 +561,12 @@ void antenna_check_update(uint8_t band_idx, uint8_t mode, uint32_t target_hz,
       p = append_freq_short(buf, p, sizeof(buf), an.f_dip);
     }
     pad_fixed(buf, p, 20U);
-    ili9341_draw_string(153U, 32U, buf, (an.dip_below || an.dip_above) ? T->warn : T->text, T->bg, 1U);
+    ili9341_draw_string(AC_RIGHT_X, y_best, buf, (an.dip_below || an.dip_above) ? T->warn : T->text, T->bg, 1U);
   }
 
   if (an.z_target.is_open)
   {
-    ili9341_draw_string(153U, 56U, TR(STR_OPEN_WORD_PAD), T->warn, T->bg, 1U);
+    ili9341_draw_string(AC_RIGHT_X, y_z, TR(STR_OPEN_WORD_PAD), T->warn, T->bg, 1U);
   }
   else
   {
@@ -510,7 +576,7 @@ void antenna_check_update(uint8_t band_idx, uint8_t mode, uint32_t target_hz,
     p = append_fixed(buf, p, sizeof(buf), ax, (ax < 99.95f) ? 1U : 0U);
     p = append_str(buf, p, sizeof(buf), " Ohm");
     pad_fixed(buf, p, 20U);
-    ili9341_draw_string(153U, 56U, buf, T->text, T->bg, 1U);
+    ili9341_draw_string(AC_RIGHT_X, y_z, buf, T->text, T->bg, 1U);
   }
 
   if (an.bw_valid)
@@ -520,16 +586,16 @@ void antenna_check_update(uint8_t band_idx, uint8_t mode, uint32_t target_hz,
     p = append_freq_short(buf, p, sizeof(buf), an.bw_hz);
     if (an.bw_hz >= 1000UL) { p = append_str(buf, p, sizeof(buf), "Hz"); }
     pad_fixed(buf, p, 20U);
-    ili9341_draw_string(153U, 80U, buf, T->text, T->bg, 1U);
+    ili9341_draw_string(AC_RIGHT_X, y_bw, buf, T->text, T->bg, 1U);
   }
   else
   {
-    ili9341_draw_string(153U, 80U, TR(STR_NONE_PAD), T->muted, T->bg, 1U);
+    ili9341_draw_string(AC_RIGHT_X, y_bw, TR(STR_NONE_PAD), T->muted, T->bg, 1U);
   }
 
   if (an.is_open)
   {
-    ili9341_draw_string(153U, 104U, "-                   ", T->muted, T->bg, 1U);
+    ili9341_draw_string(AC_RIGHT_X, y_edges, "-                   ", T->muted, T->bg, 1U);
   }
   else
   {
@@ -537,7 +603,7 @@ void antenna_check_update(uint8_t band_idx, uint8_t mode, uint32_t target_hz,
     p = append_str(buf, p, sizeof(buf), "  -  ");
     p = append_fixed(buf, p, sizeof(buf), an.swr_edge_hi, 2U);
     pad_fixed(buf, p, 20U);
-    ili9341_draw_string(153U, 104U, buf, T->text, T->bg, 1U);
+    ili9341_draw_string(AC_RIGHT_X, y_edges, buf, T->text, T->bg, 1U);
   }
 
   ac_draw_target_row(mode, target_hz);
@@ -548,7 +614,8 @@ void antenna_check_update(uint8_t band_idx, uint8_t mode, uint32_t target_hz,
 
 uint8_t antenna_check_hit_mode_row(uint16_t x, uint16_t y)
 {
-  return (x >= 149U && x <= 318U && y >= 116U && y <= 141U) ? 1U : 0U;
+  return (x >= AC_MODE_X && x <= (uint16_t)(AC_MODE_X + AC_MODE_W) &&
+          y >= AC_MODE_Y && y <= (uint16_t)(AC_MODE_Y + AC_MODE_H)) ? 1U : 0U;
 }
 
 uint8_t antenna_check_hit_graph(uint8_t band_idx, uint16_t x, uint16_t y, uint32_t *freq_out)

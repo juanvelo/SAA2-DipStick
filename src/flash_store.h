@@ -19,6 +19,18 @@
 
 #include <stdint.h>
 #include "cal_osl.h"
+#include "cal_s21.h"
+
+/* Region dedicada S21_FLASH (0x08036000 - 0x08038FFF, 12 KB = 6 ranuras x 2 KB) */
+#define FLASH_S21_BASE            0x08036000UL
+#define FLASH_S21_SLOT_SIZE       0x0800UL     /* 2048 bytes = 1 sector */
+#define FLASH_S21_SLOTS           6U
+#define S21_SLOT_ADDR(slot)       (FLASH_S21_BASE + ((uint32_t)(slot) * FLASH_S21_SLOT_SIZE))
+
+#define FLASH_S21_MAGIC           0x53323143UL /* "S21C" */
+#define FLASH_S21_VERSION         1UL
+
+/* Region OSL CAL_FLASH (0x08039000 - 0x0803EFFF, 24 KB = 6 ranuras x 4 KB, INTACTA v1.0.0) */
 
 #define FLASH_STORE_BASE_ADDR     0x08039000UL
 #define FLASH_STORE_SECTOR_SIZE   2048UL
@@ -97,5 +109,46 @@ int8_t flash_store_get_active_slot(void);
   *         con sus limites [f_start, f_stop]. Devuelve 0 si la ranura esta vacia/invalida.
   */
 const cal_osl_term_t *flash_store_get_slot_terms(uint8_t slot, uint32_t *f_start_out, uint32_t *f_stop_out);
+
+/* ==================== Persistencia S21 en S21_FLASH (0x08036000 - 0x08038FFF) ==================== */
+
+/**
+  * @brief  Borra UNICAMENTE el sector de 2 KB de `slot` (0..5) dentro de S21_FLASH
+  *         (sin tocar CAL_FLASH ni CFG_FLASH), graba cabecera + flags + E_T[101] + E_X[101] + CRC32
+  *         y verifica leyendo de vuelta desde Flash.
+  * @param  e_x  Puede ser NULL si CAL_S21_FLAG_ISOLN no esta activo (se graba 0 deterministico).
+  * @retval 1 si la grabacion y verificacion tuvieron exito, 0 en caso de error.
+  */
+uint8_t flash_store_save_s21(uint8_t slot, uint32_t f_start, uint32_t f_stop,
+                             uint32_t num_points, uint32_t s21_flags,
+                             const cal_cpx_t *e_t, const cal_cpx_t *e_x);
+
+/**
+  * @brief  Valida la ranura S21 `slot` (0..5) contra magic, version, num_points,
+  *         rango [f_start, f_stop] y CRC32, y carga E_T/E_X en cal_s21.
+  * @retval 1 si se cargo una calibracion S21 valida, 0 si vacia/invalida/no coincide.
+  */
+uint8_t flash_store_load_s21(uint8_t slot, uint32_t f_start, uint32_t f_stop);
+
+/**
+  * @brief  Consulta rapida de banderas S21 de la ranura `slot` (0..5) tras verificar
+  *         magic, version, num_points y CRC32.
+  * @retval Banderas (CAL_S21_FLAG_THRU | CAL_S21_FLAG_ISOLN) si valida, o 0 si vacia/invalida.
+  */
+uint32_t flash_store_get_s21_flags(uint8_t slot);
+
+/**
+  * @brief  Consulta rango [f_start, f_stop] y banderas de una ranura S21 valida (0..5).
+  * @retval 1 si valida, 0 si vacia o corrupta.
+  */
+uint8_t flash_store_get_s21_slot_info(uint8_t slot, uint32_t *f_start_out,
+                                      uint32_t *f_stop_out, uint32_t *flags_out);
+
+/**
+  * @brief  Busca la ranura S21 valida mas estrecha que cubra `freq_hz` del mismo lado de
+  *         140 MHz e interpola (E_T, E_X) respetando estrictamente la barrera de 140 MHz.
+  * @retval Indice de ranura (0..5) si encontrada, o -1 si ninguna ranura valida cubre freq_hz.
+  */
+int8_t flash_store_get_s21_term_at_freq(uint32_t freq_hz, cal_s21_term_t *term_out);
 
 #endif /* __FLASH_STORE_H */

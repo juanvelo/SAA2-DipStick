@@ -8,7 +8,7 @@
 #include "ui_menu.h"
 #include "at32f403a_407.h"
 
-/* Orientacion 180° (SMA arriba): LEFT = PB13, CENTER = PB12, RIGHT = PB11 */
+/* Orientacion 180 deg (SMA arriba): LEFT = PB13, CENTER = PB12, RIGHT = PB11 */
 #define BTN_PORT             GPIOB
 #define BTN_LEFT_PIN         GPIO_PINS_13
 #define BTN_CENTER_PIN       GPIO_PINS_12

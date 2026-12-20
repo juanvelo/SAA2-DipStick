@@ -38,6 +38,12 @@ static const char * const STR_TABLE[LANG_COUNT][STR_COUNT] = {
     [STR_SK_MODE]              = "MODE ",
     [STR_SK_ROW]               = " ROW ",
     [STR_SK_RESET]             = "RESET",
+    [STR_SK_SKIP]              = "SKIP ",
+    [STR_SK_RANGE]             = "RANGE",
+    [STR_SK_PHASE]             = "PHASE",
+    [STR_SK_ZSER]              = "Z-SER",
+    [STR_SK_DUAL]              = "+SWR ",
+    [STR_SK_LOGM]              = "LOGM.",
 
     /* Main Menu */
     [STR_HDR_MAIN_MENU]        = "MAIN MENU",
@@ -49,10 +55,12 @@ static const char * const STR_TABLE[LANG_COUNT][STR_COUNT] = {
     [STR_MN_CABLE]             = "Cable Check",
     [STR_MN_COAX_TEST]         = "Coax Test",
     [STR_MN_SETTINGS]          = "Settings",
+    [STR_MN_S21_FILTER]        = "S21 / Filter",
     [STR_MN_SUB_TUNE]          = "Single freq",
     [STR_MN_SUB_CABLE]         = "Length / VF",
     [STR_MN_SUB_COAX]          = "Loss / Z0",
     [STR_MN_SUB_SETTINGS]      = "Lang/Theme/Z0",
+    [STR_MN_SUB_S21]           = "Loss / Phase",
 
     /* Bands & Band Picker */
     [STR_HDR_SELECT_BAND]      = "SELECT BAND",
@@ -135,6 +143,18 @@ static const char * const STR_TABLE[LANG_COUNT][STR_COUNT] = {
     [STR_CAL_W_LOOKS_SHORT]    = "LOOKS LIKE A SHORT",
     [STR_CAL_W_LOOKS_LOAD]     = "LOOKS LIKE A LOAD",
     [STR_CAL_W_HINT]           = "CENTER: RETRY    L: BACK",
+    [STR_CAL_S21_STEP1_TTL]    = "S21 1/2: THRU    ",
+    [STR_CAL_S21_STEP2_TTL]    = "S21 2/2: ISOLN   ",
+    [STR_CAL_S21_STEP1_L1]     = "Connect Port 1 to Port 2 directly",
+    [STR_CAL_S21_STEP1_L2]     = "(short coax cable P1 -> P2)      ",
+    [STR_CAL_S21_STEP2_L1]     = "50 ohm load on each port / apart ",
+    [STR_CAL_S21_STEP2_L2]     = "(optional: press SKIP for Thru)  ",
+    [STR_CAL_S21_SLOT]         = "S21 Flash Slot T",
+    [STR_CAL_S21_WEAK_TTL]     = "WEAK THRU SIGNAL",
+    [STR_CAL_S21_WEAK_DET]     = "Check P1-P2 cable and retry",
+    [STR_CAL_S21_SAVED_PFX]    = "S21 SAVED (T",
+    [STR_CAL_S21_ERR_THRU]     = "ERROR: NO THRU SIGNAL        ",
+    [STR_CAL_S21_PRESS_SKIP]   = "CENTER: MEAS.   LEFT/SKIP: skip",
 
     /* 05 Tune Mode */
     [STR_HDR_TUNE]             = "TUNE MODE",
@@ -270,7 +290,19 @@ static const char * const STR_TABLE[LANG_COUNT][STR_COUNT] = {
     [STR_ABT_BASED2]           = "HamRadioDude / Dude Tested & NanoVNA",
     [STR_ABT_DRIVERS]          = "Bare-metal drivers 120 MHz + FPU:",
     [STR_ABT_STORAGE]          = "6 Flash CAL slots + CRC32 Settings",
-    [STR_ABT_URL]              = "github.com/Juanvelo/SAA2-DipStick"
+    [STR_ABT_URL]              = "github.com/Juanvelo/SAA2-DipStick",
+
+    /* 09 S21 / Filter */
+    [STR_HDR_S21]              = "S21 FILTER",
+    [STR_HDR_S21_RANGE]        = "S21 RANGE",
+    [STR_HDR_S21_START]        = "S21 START",
+    [STR_HDR_S21_STOP]         = "S21 STOP",
+    [STR_S21_BADGE_PEAK]       = "[PEAK]",
+    [STR_S21_BADGE_MAN]        = "[MAN ]",
+    [STR_S21_CUSTOM_ROW]       = "Custom Start/Stop",
+    [STR_S21_START_HINT]       = "Start freq (50 kHz - 3000 MHz)",
+    [STR_S21_STOP_HINT]        = "Stop freq (> Start, max 3000 M)",
+    [STR_S21_ERR_SPAN]         = "Stop must be >= Start + 1 kHz"
   },
 
   /* ==================== LANG_ES (Espanol) ==================== */
@@ -303,6 +335,12 @@ static const char * const STR_TABLE[LANG_COUNT][STR_COUNT] = {
     [STR_SK_MODE]              = "MODO ",
     [STR_SK_ROW]               = "FILA ",
     [STR_SK_RESET]             = "REIN.",
+    [STR_SK_SKIP]              = "OMIT.",
+    [STR_SK_RANGE]             = "RANGO",
+    [STR_SK_PHASE]             = "FASE ",
+    [STR_SK_ZSER]              = "Z-SER",
+    [STR_SK_DUAL]              = "+SWR ",
+    [STR_SK_LOGM]              = "LOGM.",
 
     /* Menu Principal */
     [STR_HDR_MAIN_MENU]        = "MENU PRINCIPAL",
@@ -314,10 +352,12 @@ static const char * const STR_TABLE[LANG_COUNT][STR_COUNT] = {
     [STR_MN_CABLE]             = "Cable",
     [STR_MN_COAX_TEST]         = "Prueba Coax",
     [STR_MN_SETTINGS]          = "Ajustes",
+    [STR_MN_S21_FILTER]        = "Transm. S21",
     [STR_MN_SUB_TUNE]          = "Frec. unica",
     [STR_MN_SUB_CABLE]         = "Largo / VF",
     [STR_MN_SUB_COAX]          = "Perdida / Z0",
     [STR_MN_SUB_SETTINGS]      = "Idioma/Tema",
+    [STR_MN_SUB_S21]           = "Perd. / Fase",
 
     /* Bandas y Selector de bandas */
     [STR_HDR_SELECT_BAND]      = "SELECCIONAR BANDA",
@@ -400,6 +440,18 @@ static const char * const STR_TABLE[LANG_COUNT][STR_COUNT] = {
     [STR_CAL_W_LOOKS_SHORT]    = "PARECE UN SHORT",
     [STR_CAL_W_LOOKS_LOAD]     = "PARECE UN LOAD",
     [STR_CAL_W_HINT]           = "CENTER: REMEDIR  L: ATRAS",
+    [STR_CAL_S21_STEP1_TTL]    = "S21 1/2: THRU    ",
+    [STR_CAL_S21_STEP2_TTL]    = "S21 2/2: ISOLN   ",
+    [STR_CAL_S21_STEP1_L1]     = "Conectar Puerto 1 y Puerto 2     ",
+    [STR_CAL_S21_STEP1_L2]     = "(cable coaxial corto P1 -> P2)   ",
+    [STR_CAL_S21_STEP2_L1]     = "Cargas 50 ohm en P1/P2 / separad.",
+    [STR_CAL_S21_STEP2_L2]     = "(opcional: pulsa OMIT. solo Thru)",
+    [STR_CAL_S21_SLOT]         = "Ranura Flash S21 T",
+    [STR_CAL_S21_WEAK_TTL]     = "SENAL THRU MUY BAJA",
+    [STR_CAL_S21_WEAK_DET]     = "Revisa cable P1-P2 y remide",
+    [STR_CAL_S21_SAVED_PFX]    = "S21 GUARDADA (T",
+    [STR_CAL_S21_ERR_THRU]     = "ERROR: SIN SENAL THRU        ",
+    [STR_CAL_S21_PRESS_SKIP]   = "CENTER: MEDIR    L/OMIT.: omitir",
 
     /* 05 Tune Mode */
     [STR_HDR_TUNE]             = "SINTONIA",
@@ -535,7 +587,19 @@ static const char * const STR_TABLE[LANG_COUNT][STR_COUNT] = {
     [STR_ABT_BASED2]           = "HamRadioDude / Dude Tested y NanoVNA",
     [STR_ABT_DRIVERS]          = "Drivers bare-metal 120 MHz + FPU:",
     [STR_ABT_STORAGE]          = "6 ranuras CAL Flash + Ajustes CRC32",
-    [STR_ABT_URL]              = "github.com/Juanvelo/SAA2-DipStick"
+    [STR_ABT_URL]              = "github.com/Juanvelo/SAA2-DipStick",
+
+    /* 09 S21 / Filter */
+    [STR_HDR_S21]              = "TRANSM S21",
+    [STR_HDR_S21_RANGE]        = "RANGO S21",
+    [STR_HDR_S21_START]        = "S21 INICIO",
+    [STR_HDR_S21_STOP]         = "S21 FIN",
+    [STR_S21_BADGE_PEAK]       = "[PICO]",
+    [STR_S21_BADGE_MAN]        = "[MAN ]",
+    [STR_S21_CUSTOM_ROW]       = "Personalizado",
+    [STR_S21_START_HINT]       = "Frec. inicio (50 kHz - 3000 M)",
+    [STR_S21_STOP_HINT]        = "Frec. fin (> Inicio, max 3000M)",
+    [STR_S21_ERR_SPAN]         = "Fin debe ser >= Inicio + 1 kHz"
   }
 };
 

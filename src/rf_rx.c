@@ -24,8 +24,21 @@
 static volatile uint16_t g_adc_buf[RF_RING_LEN];
 static float             g_cos_lut[RF_LUT_LEN];
 static float             g_sin_lut[RF_LUT_LEN];
-static uint8_t           g_using_adf = 0xFFU; /* 0 = Si5351A, 1 = ADF4350, 0xFF = sin inicializar */
-static uint8_t           g_cur_gain  = 0xFFU;
+static uint8_t           g_using_adf      = 0xFFU; /* 0 = Si5351A, 1 = ADF4350, 0xFF = sin inicializar */
+static uint8_t           g_cur_gain       = 0xFFU;
+static uint8_t           g_synth_switched = 0U;
+
+/* Retardo ocupado calibrado (~1 ms por unidad a 120 MHz) para enganche de PLL tras cruce 140 MHz */
+static void rf_rx_delay_ms_busy(uint32_t ms)
+{
+  for (uint32_t m = 0U; m < ms; m++)
+  {
+    for (volatile uint32_t i = 0U; i < 24000U; i++)
+    {
+      __NOP();
+    }
+  }
+}
 
 static void rf_switches_hw_init(void)
 {
@@ -125,8 +138,9 @@ static void build_iq_lut(void)
 
 uint8_t rf_rx_init(void)
 {
-  g_using_adf = 0xFFU;
-  g_cur_gain  = 0xFFU;
+  g_using_adf      = 0xFFU;
+  g_cur_gain       = 0xFFU;
+  g_synth_switched = 0U;
 
   rf_switches_hw_init();
   adc1_dma1_init();
@@ -219,12 +233,33 @@ uint8_t rf_rx_is_adf_active(void)
   return (g_using_adf == 1U) ? 1U : 0U;
 }
 
+uint8_t rf_rx_synth_just_switched(void)
+{
+  return g_synth_switched;
+}
+
+uint32_t rf_rx_recommended_settle_ms(uint8_t is_first_point)
+{
+  if (g_using_adf == 1U)
+  {
+    if (g_synth_switched != 0U || is_first_point != 0U)
+    {
+      return 12U;
+    }
+    return 4U;
+  }
+  return (g_synth_switched != 0U) ? 4U : 2U;
+}
+
 uint8_t rf_rx_set_freq(uint32_t freq_hz)
 {
+  g_synth_switched = 0U;
+
   if (freq_hz >= RF_RX_ADF_CROSSOVER_HZ)
   {
-    /* Banda HF/VHF/UHF/SHF >= 140 MHz: usar ADF4350 TX y RX */
-    if (g_using_adf != 1U)
+    /* Banda VHF/UHF/SHF >= 140 MHz: usar ADF4350 TX y RX */
+    uint8_t entering_adf = (g_using_adf != 1U) ? 1U : 0U;
+    if (entering_adf != 0U)
     {
       /* Apagar CLK0/CLK2 del Si5351A para evitar espurios */
       (void)si5351_set_rx_tx_enable(0U);
@@ -232,7 +267,8 @@ uint8_t rf_rx_set_freq(uint32_t freq_hz)
       /* Switches RF hacia ADF4350 (FUN_080041a8: PA5=1, PA10=0) */
       gpio_bits_set(GPIOA, GPIO_PINS_5);
       gpio_bits_reset(GPIOA, GPIO_PINS_10);
-      g_using_adf = 1U;
+      g_using_adf      = 1U;
+      g_synth_switched = 1U;
     }
 
     /* Ganancia de banda base automatica (igual que measurementGetDefaultGain) */
@@ -241,11 +277,18 @@ uint8_t rf_rx_set_freq(uint32_t freq_hz)
 
     /* Sintoniza ADF4350 TX = f_TX y RX = f_TX + 12 kHz compartiendo divisor RF y DBR */
     adf4350_set_freq_pair(freq_hz, RF_RX_IF_FREQ_HZ, ADF4350_PWR_TX_DEF, ADF4350_PWR_RX_DEF);
+
+    /* Garantiza estabilizacion de PLL ADF4350 (12 ms) en cualquier transicion
+       Si5351A -> ADF4350, incluso a mitad de barrido cruzando 140 MHz */
+    if (entering_adf != 0U)
+    {
+      rf_rx_delay_ms_busy(12U);
+    }
     return 1U;
   }
   else
   {
-    /* Banda LF/HF < 140 MHz: usar Si5351A CLK2 (TX) y CLK0 (LO) */
+    /* Banda LF/HF/VHF baja < 140 MHz: usar Si5351A CLK2 (TX) y CLK0 (LO) */
     if (g_using_adf != 0U)
     {
       /* Apagar ambos ADF4350 */
@@ -254,7 +297,8 @@ uint8_t rf_rx_set_freq(uint32_t freq_hz)
       /* Switches RF hacia Si5351A (FUN_080041bc: PA5=0, PA10=1) */
       gpio_bits_reset(GPIOA, GPIO_PINS_5);
       gpio_bits_set(GPIOA, GPIO_PINS_10);
-      g_using_adf = 0U;
+      g_using_adf      = 0U;
+      g_synth_switched = 1U;
     }
 
     rf_rx_set_gain(0U);
@@ -487,4 +531,209 @@ void rf_rx_measure_s11(rf_rx_s11_t *out, uint8_t averages)
   if (refl_m > 2048.0f) { refl_m = 2048.0f; }
   out->ref_mag  = (uint16_t)(ref_m + 0.5f);
   out->refl_mag = (uint16_t)(refl_m + 0.5f);
+}
+
+void rf_rx_measure_s21(rf_rx_s21_t *out, uint8_t averages)
+{
+  if (out == 0)
+  {
+    return;
+  }
+  if (averages == 0U)
+  {
+    averages = 1U;
+  }
+
+  float sum_re   = 0.0f;
+  float sum_im   = 0.0f;
+  float sum_ref  = 0.0f;
+  float sum_thru = 0.0f;
+  const float scale = 2.0f / (float)(RF_MEAS_BLOCKS * RF_LUT_LEN);
+
+  /* Inicia en referencia interna ECAL_OPEN con DMA1_Ch1 circular continuo */
+  rf_rx_set_path(RF_PATH_ECAL_OPEN);
+  dma_start_circular();
+  uint8_t half_idx = 0U;
+
+  for (uint8_t avg = 0U; avg < averages; avg++)
+  {
+    if (avg > 0U)
+    {
+      rf_rx_set_path(RF_PATH_ECAL_OPEN);
+    }
+
+    /* 1. Estabilizacion de switch y filtro banda base en ECAL_OPEN (3 x 125 = 1.000 ms) */
+    for (uint32_t k = 0U; k < RF_SETTLE_BLOCKS; k++)
+    {
+      (void)dma_wait_next_half(&half_idx);
+    }
+
+    /* 2. Integracion coherente de la referencia Z_ref (4 x 125 = 500 muestras = 1.333 ms) */
+    float ref_i = 0.0f;
+    float ref_q = 0.0f;
+    for (uint32_t k = 0U; k < RF_MEAS_BLOCKS; k++)
+    {
+      const volatile uint16_t *blk = dma_wait_next_half(&half_idx);
+      demod_block_accum(blk, &ref_i, &ref_q);
+    }
+
+    /* 3. Conmuta a Puerto 2 THRU (PA8=0, PA9=1, PC13=0, PC14=0) SIN detener ADC ni DMA */
+    rf_rx_set_path(RF_PATH_THRU);
+
+    /* 4. Descarta exactamente 3 bloques (375 muestras = 12 ciclos exactos de 12 kHz) */
+    for (uint32_t k = 0U; k < RF_SETTLE_BLOCKS; k++)
+    {
+      (void)dma_wait_next_half(&half_idx);
+    }
+
+    /* 5. Integracion coherente de Puerto 2 Z_thru (4 x 125 = 500 muestras = 1.333 ms) */
+    float thru_i = 0.0f;
+    float thru_q = 0.0f;
+    for (uint32_t k = 0U; k < RF_MEAS_BLOCKS; k++)
+    {
+      const volatile uint16_t *blk = dma_wait_next_half(&half_idx);
+      demod_block_accum(blk, &thru_i, &thru_q);
+    }
+
+    /* 6. Cociente complejo M21 = Z_thru / Z_ref con proteccion |Z_ref|^2 < 1e-12 */
+    float denom = ref_i * ref_i + ref_q * ref_q;
+    if (denom >= 1e-12f)
+    {
+      float inv_d = 1.0f / denom;
+      sum_re += (thru_i * ref_i + thru_q * ref_q) * inv_d;
+      sum_im += (thru_q * ref_i - thru_i * ref_q) * inv_d;
+    }
+
+    sum_ref  += scale * sqrtf(denom);
+    sum_thru += scale * sqrtf(thru_i * thru_i + thru_q * thru_q);
+  }
+
+  dma_channel_enable(DMA1_CHANNEL1, FALSE);
+
+  float inv_avg = 1.0f / (float)averages;
+  out->re = sum_re * inv_avg;
+  out->im = sum_im * inv_avg;
+
+  float ref_m  = sum_ref * inv_avg;
+  float thru_m = sum_thru * inv_avg;
+  if (ref_m > 2048.0f)  { ref_m = 2048.0f; }
+  if (thru_m > 2048.0f) { thru_m = 2048.0f; }
+  out->ref_mag  = (uint16_t)(ref_m + 0.5f);
+  out->thru_mag = (uint16_t)(thru_m + 0.5f);
+}
+
+void rf_rx_measure_s11_s21(rf_rx_s11_t *s11_out, rf_rx_s21_t *s21_out, uint8_t averages)
+{
+  if (s11_out == 0 && s21_out == 0)
+  {
+    return;
+  }
+  if (averages == 0U)
+  {
+    averages = 1U;
+  }
+
+  float sum_re11 = 0.0f;
+  float sum_im11 = 0.0f;
+  float sum_re21 = 0.0f;
+  float sum_im21 = 0.0f;
+  float sum_ref  = 0.0f;
+  float sum_refl = 0.0f;
+  float sum_thru = 0.0f;
+  const float scale = 2.0f / (float)(RF_MEAS_BLOCKS * RF_LUT_LEN);
+
+  /* Unica rafaga DMA1_Ch1 circular continua: 21 bloques por promedio (7.000 ms) */
+  rf_rx_set_path(RF_PATH_ECAL_OPEN);
+  dma_start_circular();
+  uint8_t half_idx = 0U;
+
+  for (uint8_t avg = 0U; avg < averages; avg++)
+  {
+    if (avg > 0U)
+    {
+      rf_rx_set_path(RF_PATH_ECAL_OPEN);
+    }
+
+    /* 1. ECAL_OPEN (3 bloques settle + 4 bloques medida -> Z_ref) */
+    for (uint32_t k = 0U; k < RF_SETTLE_BLOCKS; k++)
+    {
+      (void)dma_wait_next_half(&half_idx);
+    }
+    float ref_i = 0.0f;
+    float ref_q = 0.0f;
+    for (uint32_t k = 0U; k < RF_MEAS_BLOCKS; k++)
+    {
+      const volatile uint16_t *blk = dma_wait_next_half(&half_idx);
+      demod_block_accum(blk, &ref_i, &ref_q);
+    }
+
+    /* 2. Conmuta a Puerto 1 REFL sin detener ADC ni DMA (3 settle + 4 medida -> Z_refl) */
+    rf_rx_set_path(RF_PATH_REFL);
+    for (uint32_t k = 0U; k < RF_SETTLE_BLOCKS; k++)
+    {
+      (void)dma_wait_next_half(&half_idx);
+    }
+    float refl_i = 0.0f;
+    float refl_q = 0.0f;
+    for (uint32_t k = 0U; k < RF_MEAS_BLOCKS; k++)
+    {
+      const volatile uint16_t *blk = dma_wait_next_half(&half_idx);
+      demod_block_accum(blk, &refl_i, &refl_q);
+    }
+
+    /* 3. Conmuta a Puerto 2 THRU sin detener ADC ni DMA (3 settle + 4 medida -> Z_thru) */
+    rf_rx_set_path(RF_PATH_THRU);
+    for (uint32_t k = 0U; k < RF_SETTLE_BLOCKS; k++)
+    {
+      (void)dma_wait_next_half(&half_idx);
+    }
+    float thru_i = 0.0f;
+    float thru_q = 0.0f;
+    for (uint32_t k = 0U; k < RF_MEAS_BLOCKS; k++)
+    {
+      const volatile uint16_t *blk = dma_wait_next_half(&half_idx);
+      demod_block_accum(blk, &thru_i, &thru_q);
+    }
+
+    /* 4. Cocientes complejos M11 = Z_refl / Z_ref y M21 = Z_thru / Z_ref */
+    float denom = ref_i * ref_i + ref_q * ref_q;
+    if (denom >= 1e-12f)
+    {
+      float inv_d = 1.0f / denom;
+      sum_re11 += (refl_i * ref_i + refl_q * ref_q) * inv_d;
+      sum_im11 += (refl_q * ref_i - refl_i * ref_q) * inv_d;
+      sum_re21 += (thru_i * ref_i + thru_q * ref_q) * inv_d;
+      sum_im21 += (thru_q * ref_i - thru_i * ref_q) * inv_d;
+    }
+
+    sum_ref  += scale * sqrtf(denom);
+    sum_refl += scale * sqrtf(refl_i * refl_i + refl_q * refl_q);
+    sum_thru += scale * sqrtf(thru_i * thru_i + thru_q * thru_q);
+  }
+
+  dma_channel_enable(DMA1_CHANNEL1, FALSE);
+
+  float inv_avg = 1.0f / (float)averages;
+  float ref_m   = sum_ref * inv_avg;
+  if (ref_m > 2048.0f) { ref_m = 2048.0f; }
+
+  if (s11_out != 0)
+  {
+    float refl_m = sum_refl * inv_avg;
+    if (refl_m > 2048.0f) { refl_m = 2048.0f; }
+    s11_out->re       = sum_re11 * inv_avg;
+    s11_out->im       = sum_im11 * inv_avg;
+    s11_out->ref_mag  = (uint16_t)(ref_m + 0.5f);
+    s11_out->refl_mag = (uint16_t)(refl_m + 0.5f);
+  }
+
+  if (s21_out != 0)
+  {
+    float thru_m = sum_thru * inv_avg;
+    if (thru_m > 2048.0f) { thru_m = 2048.0f; }
+    s21_out->re       = sum_re21 * inv_avg;
+    s21_out->im       = sum_im21 * inv_avg;
+    s21_out->ref_mag  = (uint16_t)(ref_m + 0.5f);
+    s21_out->thru_mag = (uint16_t)(thru_m + 0.5f);
+  }
 }

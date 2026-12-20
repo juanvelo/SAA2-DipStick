@@ -31,11 +31,13 @@ MEMORY
 {
   /* 256 KB total FLASH (0x08000000 - 0x0803FFFF):
      - 0x08000000 - 0x08003FFF ( 16 KB): Bootloader de fabrica (intocable)
-     - 0x08004000 - 0x08038FFF (212 KB): Codigo y constantes del firmware
+     - 0x08004000 - 0x08035FFF (200 KB): Codigo y constantes del firmware
+     - 0x08036000 - 0x08038FFF ( 12 KB): 6 ranuras S21 x 2 KB (1 sector de 2 KB c/u)
      - 0x08039000 - 0x0803EFFF ( 24 KB): 6 ranuras OSL x 4 KB (2 sectores de 2 KB c/u)
      - 0x0803F000 - 0x0803F7FF (  2 KB): Ajustes de usuario (magic + CRC32)
      - 0x0803F800 - 0x0803FFFF (  2 KB): Reservado libre al final de los 256 KB */
-  FLASH (rx)      : ORIGIN = 0x08004000, LENGTH = 212K
+  FLASH (rx)      : ORIGIN = 0x08004000, LENGTH = 200K
+  S21_FLASH (r)   : ORIGIN = 0x08036000, LENGTH = 12K
   CAL_FLASH (r)   : ORIGIN = 0x08039000, LENGTH = 24K
   CFG_FLASH (r)   : ORIGIN = 0x0803F000, LENGTH = 2K
   /* 48 KB minus 8 bytes at 0x2000BFF8..0x2000BFFF reserved for bootloader DFU magic

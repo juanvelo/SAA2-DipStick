@@ -41,6 +41,13 @@ static uint32_t       g_tune_last_ms  = 0UL;
 static float          g_tune_best_swr = 0.0f;
 static uint8_t        g_tune_has_meas = 0U;
 
+/* Estado diferencial del medidor analogico SWR (cero parpadeo en SAA2 y SAA2N) */
+static uint8_t        g_mtr_init      = 0U;
+static uint16_t       g_mtr_prev_w    = 0U;
+static uint16_t       g_mtr_prev_col  = 0U;
+static uint16_t       g_mtr_prev_bx   = 0U;
+static uint8_t        g_prev_stars    = 0xFFU;
+
 /* Estado del teclado numerico INGRESAR FREC */
 static uint8_t        g_in_keypad     = 0U;
 static char           g_kp_buf[TUNE_KP_MAX_LEN + 1U];
@@ -157,15 +164,63 @@ static void t_fmt_freq_full(char *buf, uint32_t cap, uint32_t hz)
   t_pad(buf, p, 22U);
 }
 
-/* ==================== Geometria de Sintonia (320x240) ==================== */
+/* ==================== Geometria de Sintonia (320x240 / 480x320) ==================== */
 
-#define TN_LEFT_W     132U
-#define TN_RIGHT_X    138U
-#define TN_ROW_H      24U
-#define TN_METER_Y    178U
-#define TN_METER_H    18U
-#define TN_METER_X    8U
-#define TN_METER_W    304U
+#ifdef TARGET_SAA2N
+#define TN_BODY_Y       DT_STATUS_H
+#define TN_BODY_H       192U
+#define TN_LEFT_W       200U
+#define TN_RIGHT_X      210U
+#define TN_ROW_H        32U
+#define TN_ROW_LBL_OFF  4U
+#define TN_ROW_VAL_OFF  17U
+#define TN_SWR_X        14U
+#define TN_SWR_LBL_Y    30U
+#define TN_SWR_VAL_Y    48U
+#define TN_VERD_Y       86U
+#define TN_STAR_Y       116U
+#define TN_STAR_W       24U
+#define TN_STAR_H       14U
+#define TN_STAR_STEP    30U
+#define TN_RULE_Y       146U
+#define TN_BEST_Y       158U
+#define TN_HINT_Y       180U
+#define TN_SEP_Y        216U
+#define TN_MTTL_Y       222U
+#define TN_MHINT_X      250U
+#define TN_METER_X      12U
+#define TN_METER_Y      238U
+#define TN_METER_W      456U
+#define TN_METER_H      24U
+#define TN_MTICK_Y      269U
+#else
+#define TN_BODY_Y       20U
+#define TN_BODY_H       144U
+#define TN_LEFT_W       132U
+#define TN_RIGHT_X      138U
+#define TN_ROW_H        24U
+#define TN_ROW_LBL_OFF  2U
+#define TN_ROW_VAL_OFF  12U
+#define TN_SWR_X        10U
+#define TN_SWR_LBL_Y    24U
+#define TN_SWR_VAL_Y    38U
+#define TN_VERD_Y       68U
+#define TN_STAR_Y       92U
+#define TN_STAR_W       14U
+#define TN_STAR_H       12U
+#define TN_STAR_STEP    20U
+#define TN_RULE_Y       112U
+#define TN_BEST_Y       120U
+#define TN_HINT_Y       136U
+#define TN_SEP_Y        164U
+#define TN_MTTL_Y       167U
+#define TN_MHINT_X      160U
+#define TN_METER_X      8U
+#define TN_METER_Y      178U
+#define TN_METER_W      304U
+#define TN_METER_H      18U
+#define TN_MTICK_Y      202U
+#endif
 
 static uint16_t tune_meter_x(float swr)
 {
@@ -174,6 +229,15 @@ static uint16_t tune_meter_x(float swr)
   else if (swr >= 3.0f) { v = 1.0f; }
   else                  { v = ((swr - 1.0f) / (swr + 1.0f)) * 2.0f; } /* 3:1 -> 1.0 */
   return (uint16_t)(TN_METER_X + (uint16_t)(v * (float)(TN_METER_W - 1U) + 0.5f));
+}
+
+static void tune_meter_reset_cache(void)
+{
+  g_mtr_init     = 0U;
+  g_mtr_prev_w   = 0U;
+  g_mtr_prev_col = 0U;
+  g_mtr_prev_bx  = 0U;
+  g_prev_stars   = 0xFFU;
 }
 
 static void tune_refresh_cal_slot(void)
@@ -190,11 +254,11 @@ static void tune_draw_freq_and_step(void)
   char buf[26];
 
   t_fmt_freq_full(buf, sizeof(buf), g_tune_freq);
-  ili9341_draw_string(TN_RIGHT_X, 32U, buf, T->accent_text, T->bg, 1U);
+  ili9341_draw_string(TN_RIGHT_X, (uint16_t)(TN_BODY_Y + TN_ROW_VAL_OFF), buf, T->accent_text, T->bg, 1U);
 
   uint32_t p = t_app_str(buf, 0U, sizeof(buf), g_tune_step_names[g_tune_step_idx]);
   t_pad(buf, p, 22U);
-  ili9341_draw_string(TN_RIGHT_X, 56U, buf, T->strong, T->bg, 1U);
+  ili9341_draw_string(TN_RIGHT_X, (uint16_t)(TN_BODY_Y + TN_ROW_H + TN_ROW_VAL_OFF), buf, T->strong, T->bg, 1U);
 }
 
 static void tune_draw_static(void)
@@ -208,27 +272,29 @@ static void tune_draw_static(void)
     slot_lbl[1] = (char)('0' + (uint8_t)g_tune_cal_slot);
   }
 
+  tune_meter_reset_cache();
   ili9341_fill_screen(T->bg);
   ui_dt_status_bar(TR(STR_HDR_TUNE), hdr_right, cal_ok, 0U);
 
-  /* Mitad izquierda (x = 0..131, y = 20..163) */
-  ili9341_fill_rect(0U, 20U, TN_LEFT_W, 144U, T->panel);
-  ili9341_fill_rect(0U, 20U, 4U, 144U, T->accent);
-  ili9341_fill_rect(TN_LEFT_W, 20U, 1U, 144U, T->border);
+  /* Mitad izquierda */
+  ili9341_fill_rect(0U, TN_BODY_Y, TN_LEFT_W, TN_BODY_H, T->panel);
+  ili9341_fill_rect(0U, TN_BODY_Y, 4U, TN_BODY_H, T->accent);
+  ili9341_fill_rect(TN_LEFT_W, TN_BODY_Y, 1U, TN_BODY_H, T->border);
 
-  ili9341_draw_string(10U, 24U, "SWR",    T->muted, T->panel, 1U);
-  ili9341_draw_string(10U, 38U, "----",   T->muted, T->panel, 3U);
-  ili9341_draw_string(10U, 68U, "      ", T->muted, T->panel, 2U);
+  ili9341_draw_string(TN_SWR_X, TN_SWR_LBL_Y, "SWR",    T->muted, T->panel, 1U);
+  ili9341_draw_string(TN_SWR_X, TN_SWR_VAL_Y, "----",   T->muted, T->panel, 3U);
+  ili9341_draw_string(TN_SWR_X, TN_VERD_Y,    "      ", T->muted, T->panel, 2U);
   for (uint8_t s = 0U; s < 5U; s++)
   {
-    ili9341_fill_rect((uint16_t)(10U + s * 20U), 92U, 14U, 12U, T->border);
+    ili9341_fill_rect((uint16_t)(TN_SWR_X + s * TN_STAR_STEP), TN_STAR_Y,
+                      TN_STAR_W, TN_STAR_H, T->border);
   }
-  ili9341_fill_rect(8U, 112U, 116U, 1U, T->rule);
-  ili9341_draw_string(10U, 120U, TR(STR_TUNE_BEST_EMPTY), T->muted, T->panel, 1U);
-  ili9341_draw_string(10U, 136U, cal_ok ? TR(STR_TUNE_TAP_RESET) : TR(STR_TUNE_NO_CAL_HERE),
+  ili9341_fill_rect(8U, TN_RULE_Y, (uint16_t)(TN_LEFT_W - 16U), 1U, T->rule);
+  ili9341_draw_string(TN_SWR_X, TN_BEST_Y, TR(STR_TUNE_BEST_EMPTY), T->muted, T->panel, 1U);
+  ili9341_draw_string(TN_SWR_X, TN_HINT_Y, cal_ok ? TR(STR_TUNE_TAP_RESET) : TR(STR_TUNE_NO_CAL_HERE),
                       cal_ok ? T->muted : T->warn, T->panel, 1U);
 
-  /* Mitad derecha: 6 filas compactas (24 px c/u, y = 20..163) */
+  /* Mitad derecha: 6 filas */
   const char *labels[6] = {
     TR(STR_TUNE_LBL_FREQ),
     TR(STR_TUNE_LBL_STEP),
@@ -240,24 +306,26 @@ static void tune_draw_static(void)
 
   for (uint8_t r = 0U; r < 6U; r++)
   {
-    uint16_t ry = (uint16_t)(20U + r * TN_ROW_H);
-    ili9341_draw_string(TN_RIGHT_X, (uint16_t)(ry + 2U), labels[r], T->muted, T->bg, 1U);
+    uint16_t ry = (uint16_t)(TN_BODY_Y + r * TN_ROW_H);
+    ili9341_draw_string(TN_RIGHT_X, (uint16_t)(ry + TN_ROW_LBL_OFF), labels[r], T->muted, T->bg, 1U);
     ili9341_fill_rect((uint16_t)(TN_LEFT_W + 1U), (uint16_t)(ry + TN_ROW_H - 1U),
                       (uint16_t)(LCD_WIDTH - TN_LEFT_W - 1U), 1U, T->rule);
   }
   /* Resalta sutilmente la fila FREC para indicar que es tocable */
-  ili9341_draw_rect((uint16_t)(TN_LEFT_W + 2U), 21U, (uint16_t)(LCD_WIDTH - TN_LEFT_W - 4U), 22U, T->accent);
+  ili9341_draw_rect((uint16_t)(TN_LEFT_W + 2U), (uint16_t)(TN_BODY_Y + 1U),
+                    (uint16_t)(LCD_WIDTH - TN_LEFT_W - 4U), (uint16_t)(TN_ROW_H - 2U), T->accent);
   tune_draw_freq_and_step();
 
-  ili9341_draw_string(TN_RIGHT_X,  80U, "-                     ", T->muted, T->bg, 1U);
-  ili9341_draw_string(TN_RIGHT_X, 104U, "-                     ", T->muted, T->bg, 1U);
-  ili9341_draw_string(TN_RIGHT_X, 128U, "-                     ", T->muted, T->bg, 1U);
-  ili9341_draw_string(TN_RIGHT_X, 152U, "-                     ", T->muted, T->bg, 1U);
+  for (uint8_t r = 2U; r < 6U; r++)
+  {
+    uint16_t vy = (uint16_t)(TN_BODY_Y + r * TN_ROW_H + TN_ROW_VAL_OFF);
+    ili9341_draw_string(TN_RIGHT_X, vy, "-                     ", T->muted, T->bg, 1U);
+  }
 
-  /* Franja inferior: Medidor analogico de ROE (y = 164..213) */
-  ili9341_fill_rect(0U, 164U, LCD_WIDTH, 1U, T->border);
-  ili9341_draw_string(8U,   167U, TR(STR_TUNE_METER_TTL),  T->muted, T->bg, 1U);
-  ili9341_draw_string(160U, 167U, TR(STR_TUNE_METER_HINT), T->muted, T->bg, 1U);
+  /* Franja inferior: Medidor analogico de ROE (marco y marcas dibujados una sola vez) */
+  ili9341_fill_rect(0U, TN_SEP_Y, LCD_WIDTH, 1U, T->border);
+  ili9341_draw_string(TN_METER_X, TN_MTTL_Y, TR(STR_TUNE_METER_TTL),  T->muted, T->bg, 1U);
+  ili9341_draw_string(TN_MHINT_X, TN_MTTL_Y, TR(STR_TUNE_METER_HINT), T->muted, T->bg, 1U);
   ili9341_fill_rect(TN_METER_X, TN_METER_Y, TN_METER_W, TN_METER_H, T->panel);
   ili9341_draw_rect(TN_METER_X, TN_METER_Y, TN_METER_W, TN_METER_H, T->border);
 
@@ -268,12 +336,112 @@ static void tune_draw_static(void)
     uint16_t tx = tune_meter_x(ticks[i]);
     ili9341_fill_rect(tx, (uint16_t)(TN_METER_Y + TN_METER_H), 1U, 4U, T->muted);
     uint16_t lx = (i == 0U) ? tx : ((i == 3U) ? (uint16_t)(tx - 16U) : (uint16_t)(tx - 12U));
-    ili9341_draw_string(lx, 202U, tlbl[i], T->muted, T->bg, 1U);
+    ili9341_draw_string(lx, TN_MTICK_Y, tlbl[i], T->muted, T->bg, 1U);
   }
 
-  /* 5 soft keys limpias (64 px c/u) */
+  /* 5 soft keys */
   input_set_softkey_count(5U);
   ui_dt_soft_keys5(TR(STR_SK_STEP), "  -  ", "  +  ", TR(STR_SK_FREQ), TR(STR_SK_MENU), 4U);
+}
+
+/* Actualizacion diferencial (delta) del medidor SWR: cero borrado completo y cero parpadeo */
+static void tune_update_meter_delta(uint8_t is_open, float swr)
+{
+  const dt_theme_t *T = theme_current();
+  const uint16_t ix = (uint16_t)(TN_METER_X + 1U);
+  const uint16_t iy = (uint16_t)(TN_METER_Y + 1U);
+  const uint16_t iw = (uint16_t)(TN_METER_W - 2U);
+  const uint16_t ih = (uint16_t)(TN_METER_H - 2U);
+
+  uint16_t new_w   = 0U;
+  uint16_t new_col = T->panel;
+  uint16_t new_bx  = 0U;
+
+  if (!is_open)
+  {
+    uint16_t xe = tune_meter_x(swr);
+    if (xe > ix)
+    {
+      new_w = (uint16_t)(xe - TN_METER_X);
+      if (new_w > iw) { new_w = iw; }
+      new_col = (swr <= 1.5f) ? T->good : ((swr <= 2.0f) ? T->strong : T->warn);
+    }
+
+    if (g_tune_best_swr > 0.0f && g_tune_best_swr < 9.95f)
+    {
+      uint16_t bx = tune_meter_x(g_tune_best_swr);
+      if (bx < ix)                       { bx = ix; }
+      if (bx > (uint16_t)(ix + iw - 2U)) { bx = (uint16_t)(ix + iw - 2U); }
+      new_bx = bx;
+    }
+  }
+
+  /* 1. Borra la marca anterior de mejor SWR solo si cambio de posicion o desaparecio */
+  if (g_mtr_init != 0U && g_mtr_prev_bx != 0U && g_mtr_prev_bx != new_bx)
+  {
+    ili9341_fill_rect(g_mtr_prev_bx, (uint16_t)(TN_METER_Y - 3U), 2U, 2U, T->bg);
+    for (uint16_t k = 0U; k < 2U; k++)
+    {
+      uint16_t px = (uint16_t)(g_mtr_prev_bx + k);
+      uint16_t c  = (px < (uint16_t)(ix + new_w)) ? new_col : T->panel;
+      ili9341_fill_rect(px, iy, 1U, ih, c);
+    }
+  }
+
+  /* 2. Actualizacion delta de la barra rellena sin borrar primero a negro */
+  uint16_t dirty_lo = 0xFFFFU;
+  uint16_t dirty_hi = 0U;
+
+  if (g_mtr_init == 0U || (new_w > 0U && g_mtr_prev_w > 0U && new_col != g_mtr_prev_col))
+  {
+    if (new_w > 0U)
+    {
+      ili9341_fill_rect(ix, iy, new_w, ih, new_col);
+    }
+    if (new_w < g_mtr_prev_w)
+    {
+      ili9341_fill_rect((uint16_t)(ix + new_w), iy, (uint16_t)(g_mtr_prev_w - new_w), ih, T->panel);
+    }
+    uint16_t max_w = (new_w > g_mtr_prev_w) ? new_w : g_mtr_prev_w;
+    if (max_w > 0U)
+    {
+      dirty_lo = ix;
+      dirty_hi = (uint16_t)(ix + max_w);
+    }
+  }
+  else if (new_w > g_mtr_prev_w)
+  {
+    ili9341_fill_rect((uint16_t)(ix + g_mtr_prev_w), iy, (uint16_t)(new_w - g_mtr_prev_w), ih, new_col);
+    dirty_lo = (uint16_t)(ix + g_mtr_prev_w);
+    dirty_hi = (uint16_t)(ix + new_w);
+  }
+  else if (new_w < g_mtr_prev_w)
+  {
+    ili9341_fill_rect((uint16_t)(ix + new_w), iy, (uint16_t)(g_mtr_prev_w - new_w), ih, T->panel);
+    dirty_lo = (uint16_t)(ix + new_w);
+    dirty_hi = (uint16_t)(ix + g_mtr_prev_w);
+  }
+
+  /* 3. Dibuja o restaura la marca blanca de mejor SWR solo si se movio o fue pisada */
+  if (new_bx != 0U)
+  {
+    uint8_t moved = (g_mtr_init == 0U || new_bx != g_mtr_prev_bx) ? 1U : 0U;
+    uint8_t hit   = (dirty_hi > dirty_lo &&
+                     (uint16_t)(new_bx + 2U) > dirty_lo && new_bx < dirty_hi) ? 1U : 0U;
+    if (moved || hit)
+    {
+      ili9341_fill_rect(new_bx, iy, 2U, ih, T->strong);
+    }
+    if (moved)
+    {
+      ili9341_fill_rect(new_bx, (uint16_t)(TN_METER_Y - 3U), 2U, 2U, T->strong);
+    }
+  }
+
+  g_mtr_prev_w   = new_w;
+  g_mtr_prev_col = new_col;
+  g_mtr_prev_bx  = new_bx;
+  g_mtr_init     = 1U;
 }
 
 static void tune_draw_live_values(float swr, cal_imp_t z)
@@ -283,35 +451,36 @@ static void tune_draw_live_values(float swr, cal_imp_t z)
   uint32_t p;
 
   uint8_t is_open = (z.is_open != 0U || swr >= 9.95f) ? 1U : 0U;
+  uint8_t st      = is_open ? 0U : t_stars(swr);
 
   /* 1. Mitad izquierda: SWR grande, veredicto, 5 estrellas, mejor SWR */
   if (is_open)
   {
-    ili9341_draw_string(10U, 38U, "----",               T->warn, T->panel, 3U);
-    ili9341_draw_string(10U, 68U, TR(STR_TUNE_OPEN_2X), T->warn, T->panel, 2U);
-    for (uint8_t s = 0U; s < 5U; s++)
-    {
-      ili9341_fill_rect((uint16_t)(10U + s * 20U), 92U, 14U, 12U, T->border);
-    }
+    ili9341_draw_string(TN_SWR_X, TN_SWR_VAL_Y, "----",               T->warn, T->panel, 3U);
+    ili9341_draw_string(TN_SWR_X, TN_VERD_Y,    TR(STR_TUNE_OPEN_2X), T->warn, T->panel, 2U);
   }
   else
   {
     p = t_app_fixed(buf, 0U, sizeof(buf), swr, 2U);
     t_pad(buf, p, 4U);
-    ili9341_draw_string(10U, 38U, buf, T->strong, T->panel, 3U);
+    ili9341_draw_string(TN_SWR_X, TN_SWR_VAL_Y, buf, T->strong, T->panel, 3U);
 
     const char *tag;
     uint16_t    tc;
     if (swr <= 1.5f)      { tag = TR(STR_TUNE_GOOD_2X); tc = T->good; }
     else if (swr <= 2.0f) { tag = TR(STR_TUNE_OK_2X);   tc = T->text; }
     else                  { tag = TR(STR_TUNE_HIGH_2X); tc = T->warn; }
-    ili9341_draw_string(10U, 68U, tag, tc, T->panel, 2U);
+    ili9341_draw_string(TN_SWR_X, TN_VERD_Y, tag, tc, T->panel, 2U);
+  }
 
-    uint8_t st = t_stars(swr);
+  if (st != g_prev_stars)
+  {
     for (uint8_t s = 0U; s < 5U; s++)
     {
-      ili9341_fill_rect((uint16_t)(10U + s * 20U), 92U, 14U, 12U, (s < st) ? T->accent : T->border);
+      ili9341_fill_rect((uint16_t)(TN_SWR_X + s * TN_STAR_STEP), TN_STAR_Y,
+                        TN_STAR_W, TN_STAR_H, (s < st) ? T->accent : T->border);
     }
+    g_prev_stars = st;
   }
 
   if (g_tune_best_swr > 0.0f && g_tune_best_swr < 9.95f)
@@ -319,20 +488,25 @@ static void tune_draw_live_values(float swr, cal_imp_t z)
     p = t_app_str(buf, 0U, sizeof(buf), TR(STR_TUNE_BEST_PFX));
     p = t_app_fixed(buf, p, sizeof(buf), g_tune_best_swr, 2U);
     t_pad(buf, p, 14U);
-    ili9341_draw_string(10U, 120U, buf, T->good, T->panel, 1U);
+    ili9341_draw_string(TN_SWR_X, TN_BEST_Y, buf, T->good, T->panel, 1U);
   }
   else
   {
-    ili9341_draw_string(10U, 120U, TR(STR_TUNE_BEST_EMPTY), T->muted, T->panel, 1U);
+    ili9341_draw_string(TN_SWR_X, TN_BEST_Y, TR(STR_TUNE_BEST_EMPTY), T->muted, T->panel, 1U);
   }
 
   /* 2. Mitad derecha: Z, L/C SERIE, PERD. RET., |Z| FASE Q */
+  const uint16_t y_z   = (uint16_t)(TN_BODY_Y + 2U * TN_ROW_H + TN_ROW_VAL_OFF);
+  const uint16_t y_lc  = (uint16_t)(TN_BODY_Y + 3U * TN_ROW_H + TN_ROW_VAL_OFF);
+  const uint16_t y_rl  = (uint16_t)(TN_BODY_Y + 4U * TN_ROW_H + TN_ROW_VAL_OFF);
+  const uint16_t y_zpq = (uint16_t)(TN_BODY_Y + 5U * TN_ROW_H + TN_ROW_VAL_OFF);
+
   if (is_open)
   {
-    ili9341_draw_string(TN_RIGHT_X,  80U, TR(STR_TUNE_OPEN_NOLOAD), T->warn,  T->bg, 1U);
-    ili9341_draw_string(TN_RIGHT_X, 104U, "-                     ", T->muted, T->bg, 1U);
-    ili9341_draw_string(TN_RIGHT_X, 128U, "0.0 dB                ", T->warn,  T->bg, 1U);
-    ili9341_draw_string(TN_RIGHT_X, 152U, "-                     ", T->muted, T->bg, 1U);
+    ili9341_draw_string(TN_RIGHT_X, y_z,   TR(STR_TUNE_OPEN_NOLOAD), T->warn,  T->bg, 1U);
+    ili9341_draw_string(TN_RIGHT_X, y_lc,  "-                     ", T->muted, T->bg, 1U);
+    ili9341_draw_string(TN_RIGHT_X, y_rl,  "0.0 dB                ", T->warn,  T->bg, 1U);
+    ili9341_draw_string(TN_RIGHT_X, y_zpq, "-                     ", T->muted, T->bg, 1U);
   }
   else
   {
@@ -343,7 +517,7 @@ static void tune_draw_live_values(float swr, cal_imp_t z)
     p = t_app_fixed(buf, p, sizeof(buf), ax, (ax < 99.95f) ? 1U : 0U);
     p = t_app_str(buf, p, sizeof(buf), " Ohm");
     t_pad(buf, p, 22U);
-    ili9341_draw_string(TN_RIGHT_X, 80U, buf, T->text, T->bg, 1U);
+    ili9341_draw_string(TN_RIGHT_X, y_z, buf, T->text, T->bg, 1U);
 
     /* L/C SERIE (exacto de dt_screens.c) */
     float w = 6.2831853f * (float)g_tune_freq;
@@ -382,7 +556,7 @@ static void tune_draw_live_values(float swr, cal_imp_t z)
       }
     }
     t_pad(buf, p, 22U);
-    ili9341_draw_string(TN_RIGHT_X, 104U, buf, T->text, T->bg, 1U);
+    ili9341_draw_string(TN_RIGHT_X, y_lc, buf, T->text, T->bg, 1U);
 
     /* PERD. RET. (RL dB = -20*log10(|Gamma_ref|)) */
     float g_mag = (swr - 1.0f) / (swr + 1.0f);
@@ -397,7 +571,7 @@ static void tune_draw_live_values(float swr, cal_imp_t z)
       p = t_app_str(buf, 0U, sizeof(buf), "> 80 dB");
     }
     t_pad(buf, p, 22U);
-    ili9341_draw_string(TN_RIGHT_X, 128U, buf, T->text, T->bg, 1U);
+    ili9341_draw_string(TN_RIGHT_X, y_rl, buf, T->text, T->bg, 1U);
 
     /* |Z| FASE Q */
     float zmag  = sqrtf(z.r * z.r + z.x * z.x);
@@ -412,53 +586,44 @@ static void tune_draw_live_values(float swr, cal_imp_t z)
     p = t_app_str(buf, p, sizeof(buf), "deg Q");
     p = t_app_fixed(buf, p, sizeof(buf), qval, (qval < 10.0f) ? 2U : 1U);
     t_pad(buf, p, 22U);
-    ili9341_draw_string(TN_RIGHT_X, 152U, buf, T->text, T->bg, 1U);
+    ili9341_draw_string(TN_RIGHT_X, y_zpq, buf, T->text, T->bg, 1U);
   }
 
-  /* 3. Medidor analogico de ROE (verde / blanco / naranja + marca blanca en mejor) */
-  ili9341_fill_rect((uint16_t)(TN_METER_X + 1U), (uint16_t)(TN_METER_Y + 1U),
-                    (uint16_t)(TN_METER_W - 2U), (uint16_t)(TN_METER_H - 2U), T->panel);
-  /* Borra posibles marcas superiores/inferiores anteriores */
-  ili9341_fill_rect(TN_METER_X, (uint16_t)(TN_METER_Y - 2U), TN_METER_W, 2U, T->bg);
-  ili9341_fill_rect(TN_METER_X, (uint16_t)(TN_METER_Y + TN_METER_H + 1U), TN_METER_W, 1U, T->bg);
-
-  if (!is_open)
-  {
-    uint16_t xe = tune_meter_x(swr);
-    if (xe > (uint16_t)(TN_METER_X + 1U))
-    {
-      uint16_t bar_w   = (uint16_t)(xe - TN_METER_X);
-      if (bar_w > (uint16_t)(TN_METER_W - 2U)) { bar_w = (uint16_t)(TN_METER_W - 2U); }
-      uint16_t bar_col = (swr <= 1.5f) ? T->good : ((swr <= 2.0f) ? T->strong : T->warn);
-      ili9341_fill_rect((uint16_t)(TN_METER_X + 1U), (uint16_t)(TN_METER_Y + 1U),
-                        bar_w, (uint16_t)(TN_METER_H - 2U), bar_col);
-    }
-
-    if (g_tune_best_swr > 0.0f && g_tune_best_swr < 9.95f)
-    {
-      uint16_t bx = tune_meter_x(g_tune_best_swr);
-      if (bx > (uint16_t)(TN_METER_X + TN_METER_W - 2U))
-      {
-        bx = (uint16_t)(TN_METER_X + TN_METER_W - 2U);
-      }
-      ili9341_fill_rect(bx, (uint16_t)(TN_METER_Y - 2U), 2U, (uint16_t)(TN_METER_H + 4U), T->strong);
-    }
-  }
-  ili9341_draw_rect(TN_METER_X, TN_METER_Y, TN_METER_W, TN_METER_H, T->border);
+  /* 3. Medidor analogico diferencial de ROE (sin parpadeo) */
+  tune_update_meter_delta(is_open, swr);
 }
 
 /* ==================== Teclado numerico INGRESAR FREC ==================== */
 
+#ifdef TARGET_SAA2N
+#define KP_BOX_X      12U
+#define KP_BOX_Y      28U
+#define KP_BOX_W      456U
+#define KP_BOX_H      48U
+#define KP_TXT_X      24U
+#define KP_TXT_Y      34U
+#define KP_HINT_Y     60U
+#define KP_GRID_X     10U
+#define KP_GRID_Y     82U
+#define KP_KEY_W      110U
+#define KP_KEY_H      62U
+#define KP_GAP_X      6U
+#define KP_GAP_Y      6U
+#else
 #define KP_BOX_X      8U
 #define KP_BOX_Y      23U
 #define KP_BOX_W      304U
 #define KP_BOX_H      38U
+#define KP_TXT_X      16U
+#define KP_TXT_Y      28U
+#define KP_HINT_Y     49U
 #define KP_GRID_X     4U
 #define KP_GRID_Y     65U
 #define KP_KEY_W      76U
 #define KP_KEY_H      44U
 #define KP_GAP_X      2U
 #define KP_GAP_Y      4U
+#endif
 
 static const char g_kp_chars[12] = {
   '1', '2', '3', '<',
@@ -477,6 +642,7 @@ static void kp_draw(void)
   const dt_theme_t *T = theme_current();
   uint8_t cal_ok = (g_tune_cal_slot >= 0) ? 1U : 0U;
 
+  tune_meter_reset_cache();
   ili9341_fill_screen(T->bg);
   ui_dt_status_bar(TR(STR_HDR_ENTER_FREQ), TR(STR_TUNE_SHORT_TAG), cal_ok, 0U);
 
@@ -488,15 +654,15 @@ static void kp_draw(void)
   char disp[TUNE_KP_MAX_LEN + 3U];
   uint32_t p = t_app_str(disp, 0U, sizeof(disp), g_kp_buf);
   p = t_app_str(disp, p, sizeof(disp), "_");
-  ili9341_draw_string(16U, 28U, disp, T->strong, T->panel, 2U);
+  ili9341_draw_string(KP_TXT_X, KP_TXT_Y, disp, T->strong, T->panel, 2U);
 
   if (g_kp_err != 0)
   {
-    ili9341_draw_string(16U, 49U, g_kp_err, T->warn, T->panel, 1U);
+    ili9341_draw_string(KP_TXT_X, KP_HINT_Y, g_kp_err, T->warn, T->panel, 1U);
   }
   else
   {
-    ili9341_draw_string(16U, 49U, TR(STR_KP_RANGE_HINT), T->muted, T->panel, 1U);
+    ili9341_draw_string(KP_TXT_X, KP_HINT_Y, TR(STR_KP_RANGE_HINT), T->muted, T->panel, 1U);
   }
 
   /* Cuadricula 4x3 de teclas grandes */
@@ -825,20 +991,21 @@ tune_act_t tune_mode_handle(input_event_t ev, uint32_t now_ms)
   if (ev.type == IN_TAP)
   {
     /* Tocar fila FREC -> abrir teclado numerico */
-    if (ev.x > TN_LEFT_W && ev.y >= 20U && ev.y < 44U)
+    if (ev.x > TN_LEFT_W && ev.y >= TN_BODY_Y && ev.y < (uint16_t)(TN_BODY_Y + TN_ROW_H))
     {
       kp_open(now_ms);
       return TUNE_ACT_NONE;
     }
     /* Tocar fila PASO -> cambiar paso */
-    if (ev.x > TN_LEFT_W && ev.y >= 44U && ev.y < 68U)
+    if (ev.x > TN_LEFT_W && ev.y >= (uint16_t)(TN_BODY_Y + TN_ROW_H) &&
+        ev.y < (uint16_t)(TN_BODY_Y + 2U * TN_ROW_H))
     {
       g_tune_step_idx = (uint8_t)((g_tune_step_idx + 1U) % TUNE_STEP_COUNT);
       tune_draw_freq_and_step();
       return TUNE_ACT_NONE;
     }
     /* Tocar mitad izquierda -> reiniciar marca de mejor SWR */
-    if (ev.x <= TN_LEFT_W && ev.y >= 20U && ev.y < 164U)
+    if (ev.x <= TN_LEFT_W && ev.y >= TN_BODY_Y && ev.y < (uint16_t)(TN_BODY_Y + TN_BODY_H))
     {
       g_tune_best_swr = 0.0f;
       return TUNE_ACT_NONE;

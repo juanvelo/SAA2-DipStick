@@ -138,12 +138,21 @@ void smith_draw_grid(void)
   }
 
   /* Etiquetas compactas fuera del circulo unitario */
+#ifdef TARGET_SAA2N
+  ili9341_draw_string(76U,  (uint16_t)(SMITH_CY - 4), "SHORT", T->muted,       T->bg, 1U);
+  ili9341_draw_string(358U, (uint16_t)(SMITH_CY - 4), "OPEN",  T->muted,       T->bg, 1U);
+  ili9341_draw_string(344U, 74U,                      "+jX",   T->accent_text, T->bg, 1U);
+  ili9341_draw_string(344U, 260U,                     "-jX",   T->accent_text, T->bg, 1U);
+  ili9341_draw_string(16U,  74U, (cal_get_ref_z0() == 75U) ? "r=1:75R" : "r=1:50R",
+                      T->two_line, T->bg, 1U);
+#else
   ili9341_draw_string(24U,  126U, "SHORT",   T->muted,    T->bg, 1U);
   ili9341_draw_string(248U, 126U, "OPEN",    T->muted,    T->bg, 1U);
   ili9341_draw_string(230U,  54U, "+jX",     T->accent_text, T->bg, 1U);
   ili9341_draw_string(230U, 198U, "-jX",     T->accent_text, T->bg, 1U);
   ili9341_draw_string(12U,   54U, (cal_get_ref_z0() == 75U) ? "r=1:75R" : "r=1:50R",
                       T->two_line, T->bg, 1U);
+#endif
 }
 
 void smith_gamma_to_xy(cal_cpx_t gamma, uint16_t *x_out, uint16_t *y_out)

@@ -59,7 +59,7 @@ Abre **[https://juanvelo.github.io/SAA2-DipStick/](https://juanvelo.github.io/SA
 <!-- Espacios reservados: reemplazar por capturas reales antes del tag v1.2.0 -->
 | SAA2-DipStick Web App (Live Sweep y Carta de Smith) | Pantalla `USB MODE (V2)` en el Equipo |
 |---|---|
-| ![SAA2-DipStick Web App — espacio reservado](docs/img/web-app.png) <br> *(Reservado: `docs/img/web-app.png`)* | ![SAA2-DipStick USB MODE (V2) — espacio reservado](docs/img/usb-mode-v2.jpg) <br> *(Reservado: `docs/img/usb-mode-v2.jpg`)* |
+| ![SAA2-DipStick Web App — espacio reservado](docs/img/web-app.png) <br>  | ![SAA2-DipStick USB MODE (V2) — espacio reservado](docs/img/usb-mode-v2.jpg) <br>  |
 
 ---
 

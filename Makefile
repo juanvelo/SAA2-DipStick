@@ -7,6 +7,7 @@
 TARGET      ?= SAA2
 BUILD_ROOT  := build
 AT32_LIB    := AT32F403A_407_Firmware_Library/libraries
+AT32_MW     := AT32F403A_407_Firmware_Library/middlewares
 
 ifeq ($(TARGET),SAA2)
   OBJ_DIR     := $(BUILD_ROOT)/saa2
@@ -45,7 +46,8 @@ DEFS        := -DAT32F403ACCT7 \
 INCLUDES    := -Isrc \
                -I$(AT32_LIB)/cmsis/cm4/core_support \
                -I$(AT32_LIB)/cmsis/cm4/device_support \
-               -I$(AT32_LIB)/drivers/inc
+               -I$(AT32_LIB)/drivers/inc \
+               -I$(AT32_MW)/usbd_drivers/inc
 
 # Banderas de compilacion y ensamblado
 CFLAGS      := $(MCU_FLAGS) $(DEFS) $(INCLUDES) \
@@ -90,6 +92,8 @@ C_SOURCES   := src/main.c \
                src/cable_check.c \
                src/coax_test.c \
                src/s21_view.c \
+               src/usb_vcp.c \
+               src/protocol_v2.c \
                $(AT32_LIB)/cmsis/cm4/device_support/system_at32f403a_407.c \
                $(AT32_LIB)/drivers/src/at32f403a_407_crm.c \
                $(AT32_LIB)/drivers/src/at32f403a_407_gpio.c \
@@ -97,7 +101,11 @@ C_SOURCES   := src/main.c \
                $(AT32_LIB)/drivers/src/at32f403a_407_adc.c \
                $(AT32_LIB)/drivers/src/at32f403a_407_dma.c \
                $(AT32_LIB)/drivers/src/at32f403a_407_flash.c \
-               $(AT32_LIB)/drivers/src/at32f403a_407_misc.c
+               $(AT32_LIB)/drivers/src/at32f403a_407_misc.c \
+               $(AT32_LIB)/drivers/src/at32f403a_407_usb.c \
+               $(AT32_MW)/usbd_drivers/src/usbd_core.c \
+               $(AT32_MW)/usbd_drivers/src/usbd_int.c \
+               $(AT32_MW)/usbd_drivers/src/usbd_sdr.c
 
 ASM_SOURCES := $(AT32_LIB)/cmsis/cm4/device_support/startup/gcc/startup_at32f403a_407.s
 
@@ -114,6 +122,9 @@ all: $(OUT_BIN)
 
 $(OBJ_DIR):
 	mkdir -p $(OBJ_DIR)
+
+$(OBJ_DIR)/usbd_%.o: $(AT32_MW)/usbd_drivers/src/usbd_%.c | $(OBJ_DIR)
+	$(CC) -c $(CFLAGS) -Wno-unused-parameter $< -o $@
 
 $(OBJ_DIR)/%.o: %.c | $(OBJ_DIR)
 	$(CC) -c $(CFLAGS) $< -o $@

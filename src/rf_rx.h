@@ -44,6 +44,16 @@ typedef struct
   uint16_t thru_mag;      /* Amplitud I/Q de la transmision en Puerto 2 (THRU)       */
 } rf_rx_s21_t;
 
+typedef struct
+{
+  int32_t  fwd0_re;       /* Acumulador I crudo coherente ECAL_OPEN (referencia)     */
+  int32_t  fwd0_im;       /* Acumulador Q crudo coherente ECAL_OPEN                  */
+  int32_t  rev0_re;       /* Acumulador I crudo coherente Puerto 1 REFL (S11)        */
+  int32_t  rev0_im;       /* Acumulador Q crudo coherente Puerto 1 REFL              */
+  int32_t  rev1_re;       /* Acumulador I crudo coherente Puerto 2 THRU (S21)        */
+  int32_t  rev1_im;       /* Acumulador Q crudo coherente Puerto 2 THRU              */
+} rf_rx_raw_v2_t;
+
 /**
   * @brief  Inicializa switches RF, BBGAIN (PB15/PB14), ADC1 (PA0) calibrado,
   *         DMA1_Ch1, tabla sen/cos de 12 kHz, ADF4350 TX/RX y Si5351A.
@@ -122,5 +132,13 @@ void rf_rx_measure_s21(rf_rx_s21_t *out, uint8_t averages);
   * @param  averages  Numero de tripletas coherentes a promediar (>= 1).
   */
 void rf_rx_measure_s11_s21(rf_rx_s11_t *s11_out, rf_rx_s21_t *s21_out, uint8_t averages);
+
+/**
+  * @brief  Captura directa en una sola rafaga DMA1_Ch1 circular continua (21 bloques = 7 ms)
+  *         de los acumuladores IQ crudos coherentes (ECAL_OPEN -> REFL -> THRU) escalados
+  *         de forma segura a int32_t para el FIFO binario NanoVNA V2 (registro 0x30).
+  *         Cero buffers adicionales en RAM.
+  */
+void rf_rx_measure_raw_v2(rf_rx_raw_v2_t *out);
 
 #endif /* __RF_RX_H */

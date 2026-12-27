@@ -27,6 +27,7 @@ extern "C" {
 #define DMA_MODULE_ENABLED
 #define FLASH_MODULE_ENABLED
 #define MISC_MODULE_ENABLED
+#define USB_MODULE_ENABLED
 
 #ifdef CRM_MODULE_ENABLED
 #include "at32f403a_407_crm.h"
@@ -54,6 +55,10 @@ extern "C" {
 
 #ifdef MISC_MODULE_ENABLED
 #include "at32f403a_407_misc.h"
+#endif
+
+#ifdef USB_MODULE_ENABLED
+#include "at32f403a_407_usb.h"
 #endif
 
 #ifdef __cplusplus

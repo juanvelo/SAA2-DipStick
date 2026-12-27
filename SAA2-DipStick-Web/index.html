@@ -1,0 +1,1239 @@
+<!DOCTYPE html>
+<html lang="en" translate="no" class="notranslate">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="google" content="notranslate" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b1017" />
+  <meta name="description" content="Local WebSerial interface for SAA2-DipStick vector network analyzer (S11/S21, VSWR, Smith Chart)." />
+  <title>SAA2-DipStick — Web VNA</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <img src="./icon.svg" alt="" class="brand-icon" width="26" height="26" />
+      <div class="brand-text">
+        <span class="brand-title">SAA2-DipStick</span>
+        <span class="brand-sub">Web VNA · Calibrated Stream</span>
+      </div>
+    </div>
+
+    <div class="topbar-device">
+      <button id="btn-connect" class="btn btn-primary" type="button">
+        <span id="conn-dot" class="status-dot" aria-hidden="true"></span>
+        <span id="btn-connect-label" data-i18n="topbar.connect">Connect USB</span>
+      </button>
+
+      <button id="btn-demo" class="btn-demo mono" type="button" title="Toggle RF Demo Simulator (no hardware required)" data-i18n="demo.btn" data-i18n-title="demo.btnTitle">
+        Demo
+      </button>
+
+      <div class="device-meta" aria-live="polite">
+        <span id="device-model" class="meta-pill" data-i18n="topbar.notConnected">Not connected</span>
+        <span id="device-fw" class="meta-pill meta-mono hidden">—</span>
+        <select id="select-demo-profile" class="demo-select mono hidden" aria-label="Demo RF profile" data-i18n-aria="demo.profileAria" title="Simulated RF device profile" data-i18n-title="demo.profileTitle">
+          <option value="antenna" data-i18n="demo.profAntenna">Antenna (Multiband)</option>
+          <option value="filter" data-i18n="demo.profFilter">Filter (14.2 MHz)</option>
+          <option value="coax" data-i18n="demo.profCoax">Coax (12m Open)</option>
+          <option value="choke" data-i18n="demo.profChoke">Choke (FT240-43)</option>
+          <option value="multiband" data-i18n="demo.profMultiband">EFHW (40/20/15/10m)</option>
+        </select>
+      </div>
+
+      <div class="mode-switch" role="group" aria-label="Measurement mode" data-i18n-aria="topbar.modeAria">
+        <button id="mode-flash" class="mode-btn active" type="button" data-mode="flash" title="Use calibration stored in SAA-2 Flash (FIFO 0x88)" data-i18n-title="topbar.modeFlashTitle">
+          Flash 0x88
+        </button>
+        <button id="mode-pc" class="mode-btn" type="button" data-mode="pc" title="Read raw IQ (FIFO 0x30) and apply Float64 SOLT calibration on PC" data-i18n-title="topbar.modePcTitle">
+          PC Raw 0x30
+        </button>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <div class="cal-badges" title="Active calibration status" data-i18n-title="topbar.calTitle">
+        <span class="cal-label">CAL</span>
+        <span id="badge-pc-status" class="cal-badge cal-pc-badge hidden" data-status="RAW">CAL: RAW</span>
+        <span id="badge-osl" class="cal-badge" data-active="false">OSL</span>
+        <span id="badge-s21" class="cal-badge" data-active="false">S21</span>
+        <span id="badge-isoln" class="cal-badge" data-active="false">ISOLN</span>
+      </div>
+      <div id="sweep-progress-text" class="progress-text mono" data-i18n="status.ready">Ready</div>
+      <button id="btn-flash-fw" class="btn-topbar-dfu mono" type="button" title="Flash SAA-2 firmware via WebSerial DFU bootloader" data-i18n="dfu.openBtn" data-i18n-title="dfu.openBtnTitle">
+        Flash FW
+      </button>
+      <button id="btn-lang" class="lang-toggle mono" type="button" title="Switch language (EN / ES)" data-i18n-title="lang.toggleTitle" aria-label="Switch interface language between English and Spanish" data-i18n-aria="lang.toggleAria">
+        <span class="lang-opt active" data-lang-option="en">EN</span><span class="lang-sep">/</span><span class="lang-opt" data-lang-option="es">ES</span>
+      </button>
+      <button id="btn-help" class="btn-topbar-help mono" type="button" title="Quick Guide" data-i18n-title="help.openTitle" aria-label="Open Quick Guide" data-i18n-aria="help.openAria">
+        ?
+      </button>
+    </div>
+
+    <div class="progress-track" aria-hidden="true">
+      <div id="sweep-progress-bar" class="progress-fill"></div>
+    </div>
+  </header>
+
+  <div id="alert-banner" class="alert-banner hidden" role="alert">
+    <span id="alert-message"></span>
+    <button id="alert-close" class="alert-close" type="button" aria-label="Dismiss alert" data-i18n-aria="topbar.closeAlertAria">×</button>
+  </div>
+
+  <nav class="mode-tabs-bar" role="tablist" aria-label="Operating mode" data-i18n-aria="tabs.aria">
+    <div class="mode-tabs-list">
+      <button id="tab-vna" class="mode-tab active" type="button" role="tab" aria-selected="true" aria-controls="view-vna" data-tab="vna">
+        VNA
+      </button>
+      <button id="tab-tune" class="mode-tab" type="button" role="tab" aria-selected="false" aria-controls="view-tune" data-tab="tune">
+        Tune
+      </button>
+      <button id="tab-filter" class="mode-tab" type="button" role="tab" aria-selected="false" aria-controls="view-filter" data-tab="filter">
+        Filter
+      </button>
+      <button id="tab-cable" class="mode-tab" type="button" role="tab" aria-selected="false" aria-controls="view-cable" data-tab="cable">
+        Cable
+      </button>
+      <button id="tab-choke" class="mode-tab" type="button" role="tab" aria-selected="false" aria-controls="view-choke" data-tab="choke">
+        Choke
+      </button>
+      <button id="tab-multiband" class="mode-tab" type="button" role="tab" aria-selected="false" aria-controls="view-multiband" data-tab="multiband">
+        Multi-Band
+      </button>
+    </div>
+
+    <span id="tabs-hint" class="mode-tabs-hint mono" data-i18n="tabs.vnaHint">Dual View · Cartesian + Smith Chart</span>
+
+    <div class="mode-tabs-tools" role="toolbar" aria-label="Theme and capture tools" data-i18n-aria="capture.toolbarAria">
+      <span id="capture-toast" class="capture-toast mono hidden" aria-live="polite"></span>
+      <button id="btn-theme" class="btn-tool btn-tool-sm mono" type="button" title="Toggle high-contrast Daylight / Dark theme" data-i18n-title="theme.toggleTitle">
+        ☀ Daylight
+      </button>
+      <button id="btn-capture-png" class="btn-tool btn-tool-sm mono" type="button" title="Download composite PNG screenshot and copy to clipboard" data-i18n-title="capture.pngTitle">
+        📷 PNG
+      </button>
+      <button id="btn-capture-rec" class="btn-tool btn-tool-sm btn-rec mono" type="button" title="Record short composite video clip (max 01:00)" data-i18n-title="capture.recTitle">
+        <span class="rec-dot" aria-hidden="true"></span>
+        <span id="btn-capture-rec-label">REC</span>
+      </button>
+    </div>
+  </nav>
+
+  <main id="view-vna" class="workspace" role="tabpanel" aria-labelledby="tab-vna">
+    <aside class="sidebar">
+      <!-- Sweep Control -->
+      <section class="panel">
+        <h2 class="panel-title" data-i18n="sweep.title">Sweep Control</h2>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>Start (MHz)</span>
+            <input id="input-start" class="mono" type="number" step="0.1" min="0.05" max="3000" value="50" />
+          </label>
+          <label class="field">
+            <span>Stop (MHz)</span>
+            <input id="input-stop" class="mono" type="number" step="0.1" min="0.05" max="3000" value="500" />
+          </label>
+        </div>
+
+        <div class="span-controls" aria-label="Quick span adjustment" data-i18n-aria="sweep.spanAria">
+          <button id="btn-span-narrow" type="button" class="span-btn" title="Zoom in (divide span by 2 keeping center frequency)" data-i18n-title="sweep.spanNarrowTitle">
+            Span ÷2
+          </button>
+          <button id="btn-span-wide" type="button" class="span-btn" title="Zoom out (multiply span by 2 keeping center frequency)" data-i18n-title="sweep.spanWideTitle">
+            Span ×2
+          </button>
+        </div>
+
+        <div class="presets" aria-label="Quick band presets" data-i18n-aria="sweep.presetsAria">
+          <button type="button" class="preset-btn" data-start="1" data-stop="30" title="1–30 MHz">HF</button>
+          <button type="button" class="preset-btn" data-start="48" data-stop="56" title="48–56 MHz">6m</button>
+          <button type="button" class="preset-btn" data-start="140" data-stop="150" title="140–150 MHz">2m</button>
+          <button type="button" class="preset-btn" data-start="130" data-stop="165" title="130–165 MHz">2m+</button>
+          <button type="button" class="preset-btn" data-start="420" data-stop="450" title="420–450 MHz">70cm</button>
+          <button type="button" class="preset-btn" data-start="400" data-stop="470" title="400–470 MHz">70cm+</button>
+          <button type="button" class="preset-btn" data-start="100" data-stop="500" title="100–500 MHz">V/U</button>
+          <button type="button" class="preset-btn" data-start="50" data-stop="1500" title="50–1500 MHz">Wide</button>
+        </div>
+
+        <div class="sweep-select-row">
+          <label class="field">
+            <span>Points</span>
+            <select id="select-points" class="mono">
+              <option value="11">11</option>
+              <option value="21">21</option>
+              <option value="51">51</option>
+              <option value="101" selected>101</option>
+              <option value="201">201</option>
+              <option value="401">401</option>
+              <option value="801">801</option>
+              <option value="1024">1024</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Avg</span>
+            <select id="select-avg" class="mono" aria-label="Sweep averaging" data-i18n-aria="sweep.avgAria">
+              <option value="1" selected>Off</option>
+              <option value="2">2×</option>
+              <option value="4">4×</option>
+              <option value="8">8×</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="action-row">
+          <button id="btn-single" class="btn btn-secondary" type="button" disabled>
+            Single Scan
+          </button>
+          <button id="btn-live" class="btn btn-live" type="button" disabled aria-pressed="false">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span id="btn-live-label">Live Sweep</span>
+          </button>
+          <button id="btn-stop" class="btn btn-stop" type="button" disabled title="Safely stop active sweep" data-i18n-title="sweep.stopTitle">
+            ■ Stop
+          </button>
+        </div>
+      </section>
+
+      <!-- PC Calibration (SOLT) — visible in PC Mode (0x30) -->
+      <details id="panel-solt" class="panel solt-panel hidden" open>
+        <summary class="panel-summary">
+          <span class="panel-title" data-i18n="solt.title">PC Calibration (SOLT)</span>
+          <span id="solt-summary-tag" class="card-tag tag-raw">RAW</span>
+        </summary>
+
+        <div class="solt-body">
+          <p id="solt-info-line" class="solt-info mono" data-i18n="solt.noneActive">No active PC calibration (RAW mode)</p>
+          <div id="solt-warning" class="solt-warning hidden" role="status" aria-live="polite"></div>
+
+          <div class="solt-steps" aria-label="SOLT calibration steps" data-i18n-aria="solt.stepsAria">
+            <button id="btn-cal-open" class="solt-step-btn" type="button" disabled data-done="false">
+              <span>Open</span><span class="step-mark">○</span>
+            </button>
+            <button id="btn-cal-short" class="solt-step-btn" type="button" disabled data-done="false">
+              <span>Short</span><span class="step-mark">○</span>
+            </button>
+            <button id="btn-cal-load" class="solt-step-btn" type="button" disabled data-done="false">
+              <span>Load (50 Ω)</span><span class="step-mark">○</span>
+            </button>
+            <button id="btn-cal-isoln" class="solt-step-btn" type="button" disabled data-done="false">
+              <span data-i18n="solt.isolnOpt">Isoln (opt.)</span><span class="step-mark">○</span>
+            </button>
+            <button id="btn-cal-thru" class="solt-step-btn" type="button" disabled data-done="false">
+              <span>Thru</span><span class="step-mark">○</span>
+            </button>
+          </div>
+
+          <div class="solt-actions">
+            <button id="btn-cal-apply" class="btn btn-secondary btn-compact" type="button" disabled data-i18n="solt.apply">
+              Apply SOLT
+            </button>
+            <button id="btn-cal-reset" class="btn btn-ghost btn-compact" type="button" data-i18n="solt.reset">
+              Reset
+            </button>
+          </div>
+
+          <div class="solt-profiles">
+            <span class="sub-label" data-i18n="solt.profiles">Saved Profiles</span>
+            <select id="select-cal-profile" class="profile-select">
+              <option value="" data-i18n="solt.selectProfile">— Select profile —</option>
+            </select>
+
+            <div class="profile-save-row">
+              <input
+                id="input-cal-name"
+                type="text"
+                maxlength="48"
+                placeholder="e.g. Direct SMA 140-150"
+                data-i18n-placeholder="solt.namePlaceholder"
+                autocomplete="off"
+              />
+              <button id="btn-cal-save" class="btn btn-secondary btn-compact" type="button" disabled data-i18n="solt.save">
+                Save
+              </button>
+            </div>
+
+            <div class="profile-io-row">
+              <button id="btn-cal-delete" class="btn btn-ghost btn-xs" type="button" disabled data-i18n="solt.delete">
+                Delete
+              </button>
+              <button id="btn-cal-export" class="btn btn-ghost btn-xs" type="button" disabled data-i18n="solt.exportJson">
+                Export .json
+              </button>
+              <button id="btn-cal-import" class="btn btn-ghost btn-xs" type="button" data-i18n="solt.importJson">
+                Import .json
+              </button>
+              <input id="input-cal-file" type="file" accept=".json,application/json" class="hidden" />
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <!-- Visible Traces & Touchstone Export -->
+      <section class="panel">
+        <h2 class="panel-title" data-i18n="traces.title">Visible Traces</h2>
+        <div class="trace-toggles">
+          <label class="trace-chip">
+            <input id="trace-vswr" type="checkbox" checked />
+            <span class="swatch swatch-vswr"></span>
+            <span>VSWR</span>
+          </label>
+          <label class="trace-chip">
+            <input id="trace-s11" type="checkbox" checked />
+            <span class="swatch swatch-s11"></span>
+            <span>S11 dB</span>
+          </label>
+          <label class="trace-chip">
+            <input id="trace-s21" type="checkbox" checked />
+            <span class="swatch swatch-s21"></span>
+            <span>S21 dB</span>
+          </label>
+        </div>
+
+        <div class="export-row" aria-label="Touchstone & CSV Export" data-i18n-aria="traces.exportAria">
+          <button id="btn-export-s1p" class="btn btn-ghost btn-compact mono" type="button" disabled title="Export S11 parameters in Touchstone v1.1 format (.s1p)" data-i18n="traces.exportS1p" data-i18n-title="traces.exportS1pTitle">
+            Export .s1p
+          </button>
+          <button id="btn-export-s2p" class="btn btn-ghost btn-compact mono" type="button" disabled title="Export S11 and S21 parameters in Touchstone v1.1 format (.s2p)" data-i18n="traces.exportS2p" data-i18n-title="traces.exportS2pTitle">
+            Export .s2p
+          </button>
+          <button id="btn-export-csv" class="btn btn-ghost btn-compact mono" type="button" disabled title="Export sweep table as CSV spreadsheet (.csv)" data-i18n="traces.exportCsv" data-i18n-title="traces.exportCsvTitle">
+            Export .csv
+          </button>
+        </div>
+      </section>
+
+      <!-- Card: Resonance Marker (Min VSWR) -->
+      <section class="panel readout-card readout-resonance">
+        <div class="card-header">
+          <h2 class="panel-title" data-i18n="res.title">Resonance (Min VSWR)</h2>
+          <span class="card-tag tag-res">AUTO</span>
+        </div>
+        <dl class="metrics-list mono">
+          <div class="metric-row">
+            <dt data-i18n="metric.frequency">Frequency</dt>
+            <dd id="res-freq">—</dd>
+          </div>
+          <div class="metric-row">
+            <dt>VSWR</dt>
+            <dd id="res-vswr" class="val-vswr">—</dd>
+          </div>
+          <div class="metric-row">
+            <dt>Return Loss</dt>
+            <dd id="res-rl" class="val-s11">—</dd>
+          </div>
+          <div class="metric-row">
+            <dt>S21</dt>
+            <dd id="res-s21" class="val-s21">—</dd>
+          </div>
+          <div class="metric-row">
+            <dt data-i18n="metric.impedance">Impedance Z</dt>
+            <dd id="res-z">—</dd>
+          </div>
+          <div class="metric-row">
+            <dt>|Z|</dt>
+            <dd id="res-magz">—</dd>
+          </div>
+          <div class="metric-row">
+            <dt data-i18n="metric.seriesLc">Series L / C</dt>
+            <dd id="res-lc">—</dd>
+          </div>
+          <div class="metric-row">
+            <dt>Q</dt>
+            <dd id="res-q">—</dd>
+          </div>
+          <div class="metric-row metric-row-bw">
+            <dt>BW 1.5:1</dt>
+            <dd id="res-bw15" class="val-bw">--</dd>
+          </div>
+          <div class="metric-row">
+            <dt>BW 2.0:1</dt>
+            <dd id="res-bw20" class="val-bw">--</dd>
+          </div>
+        </dl>
+
+        <div class="trim-box">
+          <label class="trim-input-row">
+            <span data-i18n="trim.targetLabel">Target (MHz)</span>
+            <input id="input-target-mhz" class="mono" type="number" step="0.01" min="0.05" max="3000" placeholder="e.g. 146.52" data-i18n-placeholder="trim.placeholder" />
+          </label>
+          <div id="res-trim-hint" class="trim-pill mono hidden" data-status="no_target"></div>
+        </div>
+      </section>
+
+      <!-- Card: Mouse Cursor -->
+      <section class="panel readout-card readout-cursor">
+        <div class="card-header">
+          <h2 class="panel-title" data-i18n="cursor.title">Mouse Cursor</h2>
+          <button id="btn-unpin" class="unpin-btn hidden" type="button" title="Release pinned marker" data-i18n="cursor.pinned" data-i18n-title="cursor.unpinTitle">
+            Pinned ×
+          </button>
+        </div>
+        <dl class="metrics-list mono">
+          <div class="metric-row">
+            <dt data-i18n="metric.frequency">Frequency</dt>
+            <dd id="cur-freq">—</dd>
+          </div>
+          <div class="metric-row">
+            <dt>VSWR</dt>
+            <dd id="cur-vswr" class="val-vswr">—</dd>
+          </div>
+          <div class="metric-row">
+            <dt>Return Loss</dt>
+            <dd id="cur-rl" class="val-s11">—</dd>
+          </div>
+          <div class="metric-row">
+            <dt>S21</dt>
+            <dd id="cur-s21" class="val-s21">—</dd>
+          </div>
+          <div class="metric-row">
+            <dt data-i18n="metric.impedance">Impedance Z</dt>
+            <dd id="cur-z">—</dd>
+          </div>
+          <div class="metric-row">
+            <dt>|Z|</dt>
+            <dd id="cur-magz">—</dd>
+          </div>
+          <div class="metric-row">
+            <dt data-i18n="metric.seriesLc">Series L / C</dt>
+            <dd id="cur-lc">—</dd>
+          </div>
+          <div class="metric-row">
+            <dt>Q</dt>
+            <dd id="cur-q">—</dd>
+          </div>
+        </dl>
+        <p class="card-hint" data-i18n="cursor.hint">Hover over charts · Click to pin point</p>
+      </section>
+    </aside>
+
+    <div class="charts-shell">
+      <div class="charts-toolbar" role="toolbar" aria-label="Chart reference and capture tools" data-i18n-aria="capture.toolbarAria">
+        <div class="toolbar-group">
+          <button id="btn-hold-ref" class="btn-tool mono" type="button" disabled title="Freeze current sweep as dashed reference trace" data-i18n="ref.hold" data-i18n-title="ref.holdTitle">
+            Hold Ref
+          </button>
+          <button id="btn-clear-ref" class="btn-tool btn-tool-muted mono hidden" type="button" title="Clear stored reference trace" data-i18n="ref.clear" data-i18n-title="ref.clearTitle">
+            Clear Ref
+          </button>
+          <span id="ref-status-pill" class="ref-pill mono hidden">REF</span>
+          <span class="toolbar-sep" aria-hidden="true"></span>
+          <button id="btn-toggle-bands" class="btn-tool active mono" type="button" aria-pressed="true" title="Show or hide amateur radio band shading" data-i18n="bands.toggle" data-i18n-title="bands.toggleTitle">
+            Bands
+          </button>
+          <select id="select-itu-region" class="tool-select mono" aria-label="ITU Region for amateur bands" data-i18n-aria="bands.ituAria" title="ITU Region for amateur band limits" data-i18n-title="bands.ituTitle">
+            <option value="1">ITU R1</option>
+            <option value="2" selected>ITU R2</option>
+            <option value="3">ITU R3</option>
+          </select>
+        </div>
+      </div>
+
+      <section class="charts-area" aria-label="RF Charts" data-i18n-aria="chart.areaAria">
+        <div class="chart-panel chart-panel-cartesian">
+          <div class="canvas-wrap">
+            <canvas id="canvas-cartesian" aria-label="Cartesian Chart for VSWR, S11 and S21" data-i18n-aria="chart.cartesianAria"></canvas>
+          </div>
+        </div>
+        <div class="chart-panel chart-panel-smith">
+          <div class="canvas-wrap">
+            <canvas id="canvas-smith" aria-label="Interactive S11 Smith Chart" data-i18n-aria="chart.smithAria"></canvas>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Tune Mode: Live Single-Frequency Tuning View -->
+  <section id="view-tune" class="tune-workspace hidden" role="tabpanel" aria-labelledby="tab-tune">
+    <div class="tune-controls-bar panel">
+      <div class="tune-freq-group">
+        <label class="tune-inline-label" for="tune-input-mhz" data-i18n="tune.freqLabel">Frequency</label>
+        <div class="tune-stepper">
+          <button id="tune-btn-down" class="btn btn-secondary btn-compact mono" type="button" title="Step frequency down (Arrow Down)" data-i18n-title="tune.stepDownTitle">−</button>
+          <input id="tune-input-mhz" class="tune-freq-input mono" type="number" step="0.01" min="0.05" max="3000" value="146" />
+          <span class="tune-unit mono">MHz</span>
+          <button id="tune-btn-up" class="btn btn-secondary btn-compact mono" type="button" title="Step frequency up (Arrow Up)" data-i18n-title="tune.stepUpTitle">+</button>
+        </div>
+        <label class="tune-inline-label" for="tune-select-step" data-i18n="tune.stepLabel">Step</label>
+        <select id="tune-select-step" class="tool-select mono" aria-label="Frequency step size" data-i18n-aria="tune.stepAria">
+          <option value="10000">10 kHz</option>
+          <option value="50000">50 kHz</option>
+          <option value="100000" selected>100 kHz</option>
+          <option value="500000">500 kHz</option>
+          <option value="1000000">1 MHz</option>
+        </select>
+        <button id="tune-btn-use-dip" class="btn btn-ghost btn-compact" type="button" title="Copy current VNA minimum VSWR dip (or Target frequency)" data-i18n="tune.useDip" data-i18n-title="tune.useDipTitle">
+          Use VNA Dip
+        </button>
+      </div>
+
+      <div class="tune-action-group">
+        <button id="tune-btn-toggle" class="btn btn-live btn-compact" type="button" disabled aria-pressed="false">
+          <span class="live-dot" aria-hidden="true"></span>
+          <span id="tune-btn-toggle-label" data-i18n="tune.start">Start</span>
+        </button>
+        <button id="tune-btn-reset-best" class="btn btn-ghost btn-compact" type="button" data-i18n="tune.resetBest">
+          Reset Best
+        </button>
+        <button id="tune-btn-clear-history" class="btn btn-ghost btn-compact" type="button" title="Clear SWR history graph and Best SWR" data-i18n="tune.clearHistory" data-i18n-title="tune.clearHistoryTitle">
+          Clear
+        </button>
+      </div>
+    </div>
+
+    <div class="tune-hero-card panel">
+      <div class="tune-hero-top">
+        <div class="tune-vswr-cluster">
+          <span id="tune-vswr-big" class="tune-vswr-big mono" data-status="idle">—</span>
+          <div class="tune-vswr-meta">
+            <span id="tune-status-badge" class="tune-status-badge mono" data-status="idle">—</span>
+            <span id="tune-freq-display" class="tune-freq-display mono">146.000 MHz</span>
+          </div>
+        </div>
+
+        <div class="tune-best-box mono">
+          <span class="tune-best-label" data-i18n="tune.bestLabel">Best SWR</span>
+          <span id="tune-best-value" class="tune-best-value">—</span>
+        </div>
+      </div>
+
+      <div class="tune-meter-wrap" aria-label="Horizontal VSWR meter" data-i18n-aria="tune.meterAria">
+        <div class="tune-meter-track">
+          <div class="tune-meter-zone zone-good" style="width: 12.5%"></div>
+          <div class="tune-meter-zone zone-ok" style="left: 12.5%; width: 12.5%"></div>
+          <div class="tune-meter-zone zone-high" style="left: 25%; width: 75%"></div>
+          <div id="tune-meter-fill" class="tune-meter-fill" data-status="idle" style="width: 0%"></div>
+          <div id="tune-meter-best-mark" class="tune-meter-best-mark hidden" style="left: 0%">
+            <span class="tune-meter-best-tag mono" data-i18n="tune.bestShort">Best</span>
+          </div>
+          <div id="tune-meter-needle" class="tune-meter-needle hidden" data-status="idle" style="left: 0%"></div>
+        </div>
+        <div class="tune-meter-scale mono">
+          <span style="left: 0%">1.0</span>
+          <span style="left: 12.5%">1.5</span>
+          <span style="left: 25%">2.0</span>
+          <span style="left: 50%">3.0</span>
+          <span style="left: 75%">4.0</span>
+          <span style="left: 100%">5.0+</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="tune-metrics-grid">
+      <div class="tune-metric-card panel">
+        <span class="tune-metric-label" data-i18n="metric.impedance">Impedance Z</span>
+        <span id="tune-val-z" class="tune-metric-value mono">—</span>
+      </div>
+      <div class="tune-metric-card panel">
+        <span class="tune-metric-label">|Z|</span>
+        <span id="tune-val-magz" class="tune-metric-value mono">—</span>
+      </div>
+      <div class="tune-metric-card panel">
+        <span class="tune-metric-label">Return Loss</span>
+        <span id="tune-val-rl" class="tune-metric-value val-s11 mono">—</span>
+      </div>
+      <div class="tune-metric-card panel">
+        <span class="tune-metric-label" data-i18n="metric.seriesLc">Series L / C</span>
+        <span id="tune-val-lc" class="tune-metric-value mono">—</span>
+      </div>
+      <div class="tune-metric-card panel">
+        <span class="tune-metric-label">Q</span>
+        <span id="tune-val-q" class="tune-metric-value mono">—</span>
+      </div>
+    </div>
+
+    <div class="chart-panel tune-chart-panel">
+      <div class="canvas-wrap">
+        <canvas id="canvas-tune-history" aria-label="Live VSWR History Chart" data-i18n-aria="tune.historyAria"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <!-- Filter / S21 Dedicated Mode -->
+  <section id="view-filter" class="filter-workspace hidden" role="tabpanel" aria-labelledby="tab-filter">
+    <aside class="sidebar filter-sidebar">
+      <section class="panel">
+        <h2 class="panel-title" data-i18n="filter.controlTitle">Filter / S21 Sweep</h2>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>Start (MHz)</span>
+            <input id="filter-input-start" class="mono" type="number" step="0.1" min="0.05" max="3000" value="13" />
+          </label>
+          <label class="field">
+            <span>Stop (MHz)</span>
+            <input id="filter-input-stop" class="mono" type="number" step="0.1" min="0.05" max="3000" value="15.4" />
+          </label>
+        </div>
+
+        <div class="presets filter-presets" aria-label="Filter band presets" data-i18n-aria="filter.presetsAria">
+          <button type="button" class="preset-btn filter-preset-btn" data-start="1" data-stop="30" title="1–30 MHz">HF</button>
+          <button type="button" class="preset-btn filter-preset-btn active" data-start="13" data-stop="15.4" title="13–15.4 MHz">20m</button>
+          <button type="button" class="preset-btn filter-preset-btn" data-start="48" data-stop="56" title="48–56 MHz">6m</button>
+          <button type="button" class="preset-btn filter-preset-btn" data-start="140" data-stop="150" title="140–150 MHz">2m</button>
+          <button type="button" class="preset-btn filter-preset-btn" data-start="420" data-stop="450" title="420–450 MHz">70cm</button>
+          <button type="button" class="preset-btn filter-preset-btn" data-start="1" data-stop="500" title="1–500 MHz">Wide</button>
+        </div>
+
+        <div class="sweep-select-row">
+          <label class="field">
+            <span>Points</span>
+            <select id="filter-select-points" class="mono">
+              <option value="51">51</option>
+              <option value="101" selected>101</option>
+              <option value="201">201</option>
+              <option value="401">401</option>
+              <option value="801">801</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Avg</span>
+            <select id="filter-select-avg" class="mono" aria-label="Sweep averaging" data-i18n-aria="sweep.avgAria">
+              <option value="1" selected>Off</option>
+              <option value="2">2×</option>
+              <option value="4">4×</option>
+              <option value="8">8×</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="action-row">
+          <button id="filter-btn-single" class="btn btn-secondary" type="button" disabled>Single Scan</button>
+          <button id="filter-btn-live" class="btn btn-live" type="button" disabled aria-pressed="false">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span id="filter-btn-live-label">Live Sweep</span>
+          </button>
+          <button id="filter-btn-stop" class="btn btn-stop" type="button" disabled title="Safely stop active sweep" data-i18n-title="sweep.stopTitle">
+            ■ Stop
+          </button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title" data-i18n="filter.displayExportTitle">Display &amp; Export</h2>
+        <div class="filter-display-row">
+          <label class="trace-chip filter-s11-toggle">
+            <input id="filter-show-s11" type="checkbox" checked />
+            <span class="swatch swatch-s11"></span>
+            <span data-i18n="filter.showS11">Show S11</span>
+          </label>
+        </div>
+
+        <div class="export-row">
+          <button id="filter-btn-export-s2p" class="btn btn-ghost btn-compact mono" type="button" disabled title="Export S11 and S21 parameters in Touchstone v1.1 format (.s2p)" data-i18n="traces.exportS2p" data-i18n-title="traces.exportS2pTitle">
+            Export .s2p
+          </button>
+          <button id="filter-btn-export-csv" class="btn btn-ghost btn-compact mono" type="button" disabled title="Export sweep table as CSV spreadsheet (.csv)" data-i18n="traces.exportCsv" data-i18n-title="traces.exportCsvTitle">
+            Export .csv
+          </button>
+        </div>
+      </section>
+
+      <!-- Non-blocking Demo profile helper -->
+      <div id="filter-demo-hint" class="filter-notice filter-notice-demo hidden">
+        <span data-i18n="filter.demoSwitchHint">Demo Mode is using another profile. Switch to the 14.2 MHz bandpass Filter demo?</span>
+        <button id="filter-btn-demo-switch" class="btn btn-secondary btn-xs" type="button" data-i18n="filter.demoSwitchBtn">
+          Use Filter Demo
+        </button>
+      </div>
+
+      <!-- Non-blocking S21 THRU calibration reminder -->
+      <div id="filter-cal-notice" class="filter-notice filter-notice-cal hidden" role="status">
+        <span data-i18n="filter.s21CalNotice">Tip: Connect Port 1 → Filter → Port 2 and ensure S21 THRU calibration is active for accurate Insertion Loss.</span>
+      </div>
+    </aside>
+
+    <div class="filter-main">
+      <div class="filter-metrics-grid">
+        <div class="filter-metric-card filter-type-card panel">
+          <span class="filter-metric-label" data-i18n="filter.metricType">Filter Type</span>
+          <span id="filter-val-type" class="filter-type-badge mono" data-type="idle">—</span>
+          <span id="filter-val-peak" class="filter-metric-sub mono">—</span>
+        </div>
+
+        <div class="filter-metric-card panel">
+          <span class="filter-metric-label" data-i18n="filter.metricIl">Insertion Loss</span>
+          <span id="filter-val-il" class="filter-metric-val val-s21 mono">—</span>
+          <span id="filter-val-ripple" class="filter-metric-sub mono">—</span>
+        </div>
+
+        <div class="filter-metric-card panel">
+          <span class="filter-metric-label" data-i18n="filter.metricCutoff">Cutoff −3 dB / BW</span>
+          <span id="filter-val-bw" class="filter-metric-val mono">—</span>
+          <span id="filter-val-cutoffs" class="filter-metric-sub mono">—</span>
+        </div>
+
+        <div class="filter-metric-card panel">
+          <span class="filter-metric-label" data-i18n="filter.metricCenterQ">Center Freq / Q</span>
+          <span id="filter-val-center" class="filter-metric-val mono">—</span>
+          <span id="filter-val-q" class="filter-metric-sub mono">—</span>
+        </div>
+
+        <div class="filter-metric-card panel">
+          <span class="filter-metric-label" data-i18n="filter.metricStopS11">Stopband / S11</span>
+          <span id="filter-val-stopband" class="filter-metric-val mono">—</span>
+          <span id="filter-val-s11" class="filter-metric-sub val-s11 mono">—</span>
+        </div>
+      </div>
+
+      <div class="chart-panel filter-chart-panel">
+        <div class="canvas-wrap">
+          <canvas id="canvas-filter" aria-label="Filter S21 / S11 Transmission Chart" data-i18n-aria="filter.chartAria"></canvas>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Cable / Coax Dedicated Mode -->
+  <section id="view-cable" class="cable-workspace hidden" role="tabpanel" aria-labelledby="tab-cable">
+    <aside class="sidebar cable-sidebar">
+      <section class="panel">
+        <h2 class="panel-title" data-i18n="cable.controlTitle">Cable / Coax Sweep</h2>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>Start (MHz)</span>
+            <input id="cable-input-start" class="mono" type="number" step="0.1" min="0.05" max="3000" value="1" />
+          </label>
+          <label class="field">
+            <span>Stop (MHz)</span>
+            <input id="cable-input-stop" class="mono" type="number" step="0.1" min="0.05" max="3000" value="50" />
+          </label>
+        </div>
+
+        <div class="presets cable-presets" aria-label="Coax range presets" data-i18n-aria="cable.presetsAria">
+          <button type="button" class="preset-btn cable-preset-btn" data-start="1" data-stop="30" title="1–30 MHz" data-i18n="cable.presetShort">Short 1–30</button>
+          <button type="button" class="preset-btn cable-preset-btn" data-start="1" data-stop="150" title="1–150 MHz" data-i18n="cable.presetVhf">VHF 1–150</button>
+          <button type="button" class="preset-btn cable-preset-btn" data-start="1" data-stop="500" title="1–500 MHz" data-i18n="cable.presetUhf">UHF 1–500</button>
+        </div>
+
+        <div class="cable-vf-box">
+          <label class="field">
+            <span data-i18n="cable.vfLabel">Cable Type / VF</span>
+            <select id="cable-select-vf" class="mono">
+              <option value="rg58" selected>RG-58 (0.66)</option>
+              <option value="rg174">RG-174 (0.66)</option>
+              <option value="rg213">RG-213 (0.66)</option>
+              <option value="rg316">RG-316 PTFE (0.70)</option>
+              <option value="rg8x">RG-8X (0.82)</option>
+              <option value="rg6">RG-6 75Ω (0.82)</option>
+              <option value="lmr240">LMR-240 / KMR-240 (0.84)</option>
+              <option value="lmr400">LMR-400 / KMR-400 (0.85)</option>
+              <option value="custom" data-i18n="cable.vfCustom">Custom VF...</option>
+            </select>
+          </label>
+          <label id="cable-custom-vf-row" class="field cable-custom-vf hidden">
+            <span data-i18n="cable.vfCustomInput">Custom VF (0.30–0.99)</span>
+            <input id="cable-input-custom-vf" class="mono" type="number" step="0.001" min="0.30" max="0.99" value="0.660" />
+          </label>
+          <div class="cable-calvf-box">
+            <span class="cable-calvf-label" data-i18n="cable.knownLenLabel">Known length (Calibrate VF)</span>
+            <div class="cable-calvf-row">
+              <input id="cable-input-known-len" class="mono" type="number" step="0.01" min="0.05" max="1000" placeholder="e.g. 1.82" data-i18n-placeholder="cable.knownLenPlaceholder" />
+              <select id="cable-select-known-unit" class="mono" aria-label="Known length unit" data-i18n-aria="cable.knownUnitAria">
+                <option value="m" selected>m</option>
+                <option value="ft">ft</option>
+              </select>
+              <button id="cable-btn-calc-vf" class="btn btn-secondary btn-xs" type="button" data-i18n="cable.calcVfBtn">
+                Calc VF
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sweep-select-row">
+          <label class="field">
+            <span>Points</span>
+            <select id="cable-select-points" class="mono">
+              <option value="51">51</option>
+              <option value="101" selected>101</option>
+              <option value="201">201</option>
+              <option value="401">401</option>
+              <option value="801">801</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Avg</span>
+            <select id="cable-select-avg" class="mono" aria-label="Sweep averaging" data-i18n-aria="sweep.avgAria">
+              <option value="1" selected>Off</option>
+              <option value="2">2×</option>
+              <option value="4">4×</option>
+              <option value="8">8×</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="action-row">
+          <button id="cable-btn-single" class="btn btn-secondary" type="button" disabled>Single Scan</button>
+          <button id="cable-btn-live" class="btn btn-live" type="button" disabled aria-pressed="false">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span id="cable-btn-live-label">Live Sweep</span>
+          </button>
+          <button id="cable-btn-stop" class="btn btn-stop" type="button" disabled title="Safely stop active sweep" data-i18n-title="sweep.stopTitle">
+            ■ Stop
+          </button>
+        </div>
+      </section>
+
+      <!-- Unknown Z0 (2-step Open + Short) -->
+      <section class="panel">
+        <h2 class="panel-title" data-i18n="cable.z0Title">Unknown Z₀ (Open + Short)</h2>
+        <p id="cable-z0-status" class="solt-info mono" data-i18n="cable.z0Hint">Capture the same cable Open and Short to measure Z₀.</p>
+        <div class="cable-z0-steps">
+          <button id="cable-btn-z0-open" class="solt-step-btn" type="button" disabled data-done="false">
+            <span data-i18n="cable.captureOpen">Capture Open</span><span class="step-mark">○</span>
+          </button>
+          <button id="cable-btn-z0-short" class="solt-step-btn" type="button" disabled data-done="false">
+            <span data-i18n="cable.captureShort">Capture Short</span><span class="step-mark">○</span>
+          </button>
+        </div>
+        <div class="cable-z0-actions">
+          <button id="cable-btn-z0-reset" class="btn btn-ghost btn-xs" type="button" data-i18n="cable.resetZ0">
+            Reset Z₀
+          </button>
+        </div>
+
+        <div class="export-row">
+          <button id="cable-btn-export-s1p" class="btn btn-ghost btn-compact mono" type="button" disabled title="Export S11 parameters in Touchstone v1.1 format (.s1p)" data-i18n="traces.exportS1p" data-i18n-title="traces.exportS1pTitle">
+            Export .s1p
+          </button>
+          <button id="cable-btn-export-csv" class="btn btn-ghost btn-compact mono" type="button" disabled title="Export sweep table as CSV spreadsheet (.csv)" data-i18n="traces.exportCsv" data-i18n-title="traces.exportCsvTitle">
+            Export .csv
+          </button>
+        </div>
+      </section>
+
+      <!-- Non-blocking Demo profile helper -->
+      <div id="cable-demo-hint" class="filter-notice filter-notice-demo hidden">
+        <span data-i18n="cable.demoSwitchHint">Demo Mode is using another profile. Switch to the 12 m open Coax demo?</span>
+        <button id="cable-btn-demo-switch" class="btn btn-secondary btn-xs" type="button" data-i18n="cable.demoSwitchBtn">
+          Use Coax Demo
+        </button>
+      </div>
+    </aside>
+
+    <div class="cable-main">
+      <div class="cable-metrics-grid">
+        <div class="filter-metric-card panel">
+          <span class="filter-metric-label" data-i18n="cable.metricLength">Length / Distance</span>
+          <span id="cable-val-length" class="filter-metric-val val-s11 mono">—</span>
+          <span id="cable-val-elec" class="filter-metric-sub mono">—</span>
+        </div>
+
+        <div class="filter-metric-card panel">
+          <span class="filter-metric-label" data-i18n="cable.metricTerm">Far End</span>
+          <span id="cable-val-term" class="cable-term-badge mono" data-term="idle">—</span>
+          <span id="cable-val-r2" class="filter-metric-sub mono">—</span>
+        </div>
+
+        <div class="filter-metric-card panel">
+          <span class="filter-metric-label" data-i18n="cable.metricLoss">One-Way Loss</span>
+          <span id="cable-val-loss" class="filter-metric-val val-vswr mono">—</span>
+          <span id="cable-val-loss100" class="filter-metric-sub mono">—</span>
+        </div>
+
+        <div class="filter-metric-card panel">
+          <span class="filter-metric-label" data-i18n="cable.metricZ0">Characteristic Z₀</span>
+          <span id="cable-val-z0" class="filter-metric-val val-s21 mono">—</span>
+          <span id="cable-val-z0-sub" class="filter-metric-sub mono" data-i18n="cable.z0StepsSub">Capture Open + Short</span>
+        </div>
+      </div>
+
+      <div class="cable-chart-bar panel">
+        <div class="mode-switch" role="group" aria-label="Cable chart view" data-i18n-aria="cable.viewAria">
+          <button id="cable-view-loss" class="mode-btn active" type="button" data-view="loss" data-i18n="cable.viewLoss">
+            One-Way Loss (dB)
+          </button>
+          <button id="cable-view-phase" class="mode-btn" type="button" data-view="phase" data-i18n="cable.viewPhase">
+            Unwrapped Phase (°)
+          </button>
+        </div>
+        <div id="cable-ref-strip" class="cable-ref-strip mono" aria-live="polite"></div>
+      </div>
+
+      <div class="chart-panel cable-chart-panel">
+        <div class="canvas-wrap">
+          <canvas id="canvas-cable" aria-label="Coax Cable Loss and Unwrapped Phase Chart" data-i18n-aria="cable.chartAria"></canvas>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Choke Check: Common-Mode Choke Evaluator (S21) -->
+  <section id="view-choke" class="choke-workspace hidden" role="tabpanel" aria-labelledby="tab-choke">
+    <aside class="sidebar choke-sidebar">
+      <section class="panel">
+        <h2 class="panel-title" data-i18n="choke.controlTitle">Choke Check (S21)</h2>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>Start (MHz)</span>
+            <input id="choke-input-start" class="mono" type="number" step="0.1" min="0.05" max="3000" value="1" />
+          </label>
+          <label class="field">
+            <span>Stop (MHz)</span>
+            <input id="choke-input-stop" class="mono" type="number" step="0.1" min="0.05" max="3000" value="30" />
+          </label>
+        </div>
+
+        <div class="presets choke-presets" aria-label="Choke frequency presets" data-i18n-aria="choke.presetsAria">
+          <button type="button" class="preset-btn choke-preset-btn active" data-start="1" data-stop="30" title="1–30 MHz" data-i18n="choke.presetHf">HF 1–30</button>
+          <button type="button" class="preset-btn choke-preset-btn" data-start="1" data-stop="55" title="1–55 MHz" data-i18n="choke.presetHf6m">HF+6m</button>
+          <button type="button" class="preset-btn choke-preset-btn" data-start="30" data-stop="180" title="30–180 MHz" data-i18n="choke.presetVhf">VHF 30–180</button>
+        </div>
+
+        <div class="sweep-select-row">
+          <label class="field">
+            <span>Points</span>
+            <select id="choke-select-points" class="mono">
+              <option value="51">51</option>
+              <option value="101" selected>101</option>
+              <option value="201">201</option>
+              <option value="401">401</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Avg</span>
+            <select id="choke-select-avg" class="mono" aria-label="Sweep averaging" data-i18n-aria="sweep.avgAria">
+              <option value="1" selected>Off</option>
+              <option value="2">2×</option>
+              <option value="4">4×</option>
+              <option value="8">8×</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="action-row">
+          <button id="choke-btn-single" class="btn btn-secondary" type="button" disabled>Single Scan</button>
+          <button id="choke-btn-live" class="btn btn-live" type="button" disabled aria-pressed="false">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span id="choke-btn-live-label">Live Sweep</span>
+          </button>
+          <button id="choke-btn-stop" class="btn btn-stop" type="button" disabled title="Safely stop active sweep" data-i18n-title="sweep.stopTitle">
+            ■ Stop
+          </button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title" data-i18n="choke.viewExportTitle">View &amp; Export</h2>
+        <div class="mode-switch choke-view-switch" role="group" aria-label="Choke chart view" data-i18n-aria="choke.viewAria">
+          <button id="choke-view-atten" class="mode-btn active" type="button" data-view="atten" data-i18n="choke.viewAtten">
+            Attenuation (dB)
+          </button>
+          <button id="choke-view-zcm" class="mode-btn" type="button" data-view="zcm" data-i18n="choke.viewZcm">
+            |Zcm| / R / X (Ω)
+          </button>
+        </div>
+
+        <div class="export-row">
+          <button id="choke-btn-export-s2p" class="btn btn-ghost btn-compact mono" type="button" disabled title="Export S11 and S21 parameters in Touchstone v1.1 format (.s2p)" data-i18n="traces.exportS2p" data-i18n-title="traces.exportS2pTitle">
+            Export .s2p
+          </button>
+          <button id="choke-btn-export-csv" class="btn btn-ghost btn-compact mono" type="button" disabled title="Export choke sweep table as CSV (.csv)" data-i18n="traces.exportCsv" data-i18n-title="traces.exportCsvTitle">
+            Export .csv
+          </button>
+        </div>
+      </section>
+
+      <div id="choke-demo-hint" class="filter-notice filter-notice-demo hidden">
+        <span data-i18n="choke.demoSwitchHint">Demo Mode is using another profile. Switch to the FT240-43 Common-Mode Choke demo?</span>
+        <button id="choke-btn-demo-switch" class="btn btn-secondary btn-xs" type="button" data-i18n="choke.demoSwitchBtn">
+          Use Choke Demo
+        </button>
+      </div>
+
+      <div id="choke-cal-notice" class="filter-notice filter-notice-cal hidden" role="status">
+        <span data-i18n="choke.s21CalNotice">Tip: Connect Port 1 → Choke (series jig) → Port 2 and ensure S21 THRU calibration is active.</span>
+      </div>
+    </aside>
+
+    <div class="choke-main">
+      <div class="choke-metrics-grid">
+        <div class="filter-metric-card panel">
+          <span class="filter-metric-label" data-i18n="choke.metricPeakAtten">Peak Suppression</span>
+          <span id="choke-val-atten" class="filter-metric-val val-s21 mono">—</span>
+          <span id="choke-val-peakfreq" class="filter-metric-sub mono">—</span>
+        </div>
+
+        <div class="filter-metric-card panel">
+          <span class="filter-metric-label" data-i18n="choke.metricPeakZcm">Peak |Zcm|</span>
+          <span id="choke-val-zcm" class="filter-metric-val val-vswr mono">—</span>
+          <span id="choke-val-rcm" class="filter-metric-sub mono">—</span>
+        </div>
+
+        <div class="filter-metric-card panel">
+          <span class="filter-metric-label" data-i18n="choke.metricChar">Dominant Character</span>
+          <span id="choke-val-char" class="filter-metric-val mono">—</span>
+          <span id="choke-val-rx" class="filter-metric-sub mono">—</span>
+        </div>
+
+        <div class="filter-metric-card panel">
+          <span class="filter-metric-label" data-i18n="choke.metricPassing">Bands Passing (≥ 25 dB)</span>
+          <span id="choke-val-passing" class="filter-metric-val val-s11 mono">—</span>
+          <span id="choke-val-passing-sub" class="filter-metric-sub mono">—</span>
+        </div>
+      </div>
+
+      <div class="choke-split">
+        <div class="chart-panel choke-chart-panel">
+          <div class="canvas-wrap">
+            <canvas id="canvas-choke" aria-label="Common-Mode Choke Attenuation and Impedance Chart" data-i18n-aria="choke.chartAria"></canvas>
+          </div>
+        </div>
+
+        <div class="panel choke-table-panel">
+          <h3 class="panel-title" data-i18n="choke.tableTitle">Suppression by Amateur Band</h3>
+          <div class="data-table-scroll">
+            <table class="data-table mono">
+              <thead>
+                <tr>
+                  <th data-i18n="choke.colBand">Band</th>
+                  <th data-i18n="choke.colMinAtten">Min dB</th>
+                  <th data-i18n="choke.colMeanAtten">Avg dB</th>
+                  <th data-i18n="choke.colZcm">|Zcm|</th>
+                  <th data-i18n="choke.colChar">Type</th>
+                  <th data-i18n="choke.colRating">Rating</th>
+                </tr>
+              </thead>
+              <tbody id="choke-band-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Multi-Band Scan: Sequential Multiband Antenna Scanner -->
+  <section id="view-multiband" class="mb-workspace hidden" role="tabpanel" aria-labelledby="tab-multiband">
+    <aside class="sidebar mb-sidebar">
+      <section class="panel">
+        <h2 class="panel-title" data-i18n="mb.controlTitle">Multi-Band Scan</h2>
+
+        <div class="mb-group-presets" aria-label="Band group presets" data-i18n-aria="mb.groupsAria">
+          <button type="button" class="preset-btn mb-group-btn" data-group="hf_all" aria-pressed="false" data-i18n="mb.groupHfAll">HF All (80–10m)</button>
+          <button type="button" class="preset-btn mb-group-btn active" data-group="efhw" aria-pressed="true" data-i18n="mb.groupEfhw">EFHW (40/20/15/10m)</button>
+          <button type="button" class="preset-btn mb-group-btn" data-group="hf_6m" aria-pressed="false" data-i18n="mb.groupHf6m">HF + 6m</button>
+          <button type="button" class="preset-btn mb-group-btn" data-group="vu" aria-pressed="false" data-i18n="mb.groupVu">V/U (6m/2m/70cm)</button>
+          <button id="mb-btn-clear-bands" type="button" class="btn btn-ghost btn-xs mb-clear-btn" title="Uncheck all bands" data-i18n="mb.clearBands" data-i18n-title="mb.clearBandsTitle">Clear</button>
+        </div>
+
+        <div id="mb-band-checks" class="mb-band-checks mono" aria-label="Select amateur bands" data-i18n-aria="mb.bandsAria"></div>
+
+        <label class="field field-inline">
+          <span data-i18n="mb.pointsPerBand">Points / band</span>
+          <select id="mb-select-points" class="mono">
+            <option value="51">51</option>
+            <option value="101" selected>101</option>
+            <option value="201">201</option>
+          </select>
+        </label>
+
+        <div class="action-row">
+          <button id="mb-btn-scan" class="btn btn-primary" type="button" disabled data-i18n="mb.scanBtn">
+            Scan Selected Bands
+          </button>
+          <button id="mb-btn-stop" class="btn btn-stop" type="button" disabled title="Safely stop multi-band scan" data-i18n-title="sweep.stopTitle">
+            ■ Stop
+          </button>
+        </div>
+
+        <div class="mb-progress-wrap">
+          <div id="mb-progress-label" class="mb-progress-label mono" data-i18n="mb.idleStatus">Select bands and press Scan</div>
+          <div class="mb-progress-track">
+            <div id="mb-progress-fill" class="mb-progress-fill"></div>
+          </div>
+        </div>
+
+        <div class="export-row">
+          <button id="mb-btn-export-csv" class="btn btn-ghost btn-compact mono" type="button" disabled data-i18n="traces.exportCsv">
+            Export .csv
+          </button>
+        </div>
+      </section>
+
+      <div id="mb-demo-hint" class="filter-notice filter-notice-demo hidden">
+        <span data-i18n="mb.demoSwitchHint">Demo Mode is using another profile. Switch to the EFHW Multi-Band demo (40/20/15/10m)?</span>
+        <button id="mb-btn-demo-switch" class="btn btn-secondary btn-xs" type="button" data-i18n="mb.demoSwitchBtn">
+          Use Multi-Band Demo
+        </button>
+      </div>
+    </aside>
+
+    <div class="mb-main">
+      <div class="chart-panel mb-chart-panel">
+        <div class="canvas-wrap">
+          <canvas id="canvas-multiband" aria-label="Multi-Band Minimum VSWR Bar Chart" data-i18n-aria="mb.chartAria"></canvas>
+        </div>
+      </div>
+
+      <div class="panel mb-table-panel">
+        <div class="card-header">
+          <h3 class="panel-title" data-i18n="mb.tableTitle">Band Results</h3>
+          <div class="mb-table-actions">
+            <span class="mb-table-hint" data-i18n="mb.clickToOpen">Click a band row or bar to open in VNA</span>
+            <button id="mb-btn-clear-results" class="btn btn-ghost btn-xs" type="button" disabled title="Clear previous scan results" data-i18n="mb.clearResults" data-i18n-title="mb.clearResultsTitle">Clear</button>
+          </div>
+        </div>
+        <div class="data-table-scroll">
+          <table class="data-table data-table-clickable mono">
+            <thead>
+              <tr>
+                <th data-i18n="mb.colBand">Band</th>
+                <th data-i18n="mb.colMinVswr">Min VSWR</th>
+                <th data-i18n="mb.colResFreq">Res. Freq</th>
+                <th data-i18n="mb.colRl">RL (dB)</th>
+                <th data-i18n="mb.colZ">Z (R ± jX)</th>
+                <th data-i18n="mb.colBw15">BW 1.5:1</th>
+                <th data-i18n="mb.colBw20">BW 2.0:1</th>
+                <th data-i18n="mb.colStatus">Status</th>
+              </tr>
+            </thead>
+            <tbody id="mb-results-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Modal: WebSerial DFU Firmware Flasher -->
+  <div id="modal-flash" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dfu-modal-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h2 id="dfu-modal-title" class="modal-title" data-i18n="dfu.title">Firmware Flasher (DFU)</h2>
+          <p class="modal-subtitle mono">NanoVNA-V2 / SAA-2 / SAA-2N · Base 0x08004000</p>
+        </div>
+        <button id="btn-dfu-close" class="modal-close" type="button" aria-label="Close dialog" data-i18n-aria="dfu.closeAria">×</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- Step 1: DFU Instructions -->
+        <div class="dfu-section dfu-instructions">
+          <strong class="dfu-step-title" data-i18n="dfu.step1Title">1. Enter DFU Bootloader Mode</strong>
+          <p class="dfu-hint" data-i18n="dfu.step1Text">
+            Turn off the SAA-2, hold the button closest to the power switch, and power it ON. The screen will stay blank/white when DFU mode is active.
+          </p>
+        </div>
+
+        <!-- Step 2: Connect DFU Port -->
+        <div class="dfu-section">
+          <div class="dfu-row">
+            <button id="btn-dfu-connect" class="btn btn-secondary btn-compact" type="button" data-i18n="dfu.connectBtn">
+              Connect DFU Port
+            </button>
+            <span id="dfu-status-badge" class="dfu-badge mono" data-state="idle" data-i18n="dfu.statusIdle">
+              Not connected
+            </span>
+          </div>
+          <p id="dfu-device-info" class="dfu-meta mono hidden"></p>
+        </div>
+
+        <!-- Step 3: Firmware .bin Selector (Drag & Drop) -->
+        <div class="dfu-section">
+          <div id="dfu-dropzone" class="dfu-dropzone" tabindex="0" role="button" aria-label="Select firmware .bin file" data-i18n-aria="dfu.dropAria">
+            <input id="dfu-file-input" type="file" accept=".bin" class="hidden" />
+            <span class="dfu-drop-primary" data-i18n="dfu.dropPrimary">Drop .bin firmware here or click to browse</span>
+            <span class="dfu-drop-sub mono" data-i18n="dfu.dropSub">Raw ARM Cortex-M .bin (4 KB – 240 KB, vector @ 0x08004000)</span>
+          </div>
+
+          <div id="dfu-file-card" class="dfu-file-card hidden">
+            <div class="dfu-file-top">
+              <span id="dfu-file-name" class="dfu-file-name mono">—</span>
+              <span id="dfu-file-valid" class="dfu-badge mono" data-state="idle">—</span>
+            </div>
+            <div class="dfu-file-grid mono">
+              <div><span class="dfu-k" data-i18n="dfu.labelSize">Size:</span> <span id="dfu-file-size">—</span></div>
+              <div><span class="dfu-k">SHA-256:</span> <span id="dfu-file-sha">—</span></div>
+              <div><span class="dfu-k">SP:</span> <span id="dfu-file-sp">—</span></div>
+              <div><span class="dfu-k">Reset:</span> <span id="dfu-file-reset">—</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 4: Flash Action, Progress & Log -->
+        <div class="dfu-section">
+          <div class="dfu-flash-row">
+            <button id="btn-dfu-flash" class="btn btn-primary" type="button" disabled data-i18n="dfu.flashBtn">
+              Flash Firmware
+            </button>
+            <span id="dfu-progress-text" class="dfu-progress-text mono">0%</span>
+          </div>
+          <div class="dfu-progress-track">
+            <div id="dfu-progress-bar" class="dfu-progress-fill"></div>
+          </div>
+          <pre id="dfu-log" class="dfu-log mono" aria-live="polite"></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Quick Guide (?) -->
+  <div id="modal-help" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
+    <div class="modal-dialog help-modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h2 id="help-modal-title" class="modal-title" data-i18n="help.title">Quick Guide</h2>
+          <p class="modal-subtitle mono" data-i18n="help.subtitle">NanoVNA-SAA2 (2.8") / SAA-2N (4.0") · SAA2-DipStick Web VNA</p>
+        </div>
+        <button id="btn-help-close" class="modal-close" type="button" aria-label="Close Quick Guide" data-i18n-aria="help.closeAria">×</button>
+      </div>
+
+      <div class="modal-body help-modal-body">
+        <section class="help-section">
+          <h3 class="help-section-title" data-i18n="help.quickStartTitle">Quick Start (4 Steps)</h3>
+          <ol class="help-steps">
+            <li data-i18n="help.step1">Try without hardware using Demo Mode (top bar) to explore all 6 tabs with simulated RF devices.</li>
+            <li data-i18n="help.step2">Connect your NanoVNA-SAA2 or SAA-2N via USB data cable and click Connect USB. If it still runs factory firmware, install SAA2-DipStick first using Flash FW.</li>
+            <li data-i18n="help.step3">Pick Flash 0x88 (device calibration) or PC Raw 0x30 (PC SOLT). After capturing Open, Short, Load (and Thru), remember to click Apply SOLT so CAL: EXACT turns green.</li>
+            <li data-i18n="help.step4">Select a band preset or Start/Stop range and click Single Scan or Live Sweep.</li>
+          </ol>
+        </section>
+
+        <section class="help-section">
+          <h3 class="help-section-title" data-i18n="help.tabsTitle">6-Tab Workbench Map</h3>
+          <ul class="help-tabs-list">
+            <li><span class="help-tab-tag mono">VNA</span> <span data-i18n="help.tabVna">Dual Cartesian + Smith Chart, resonance dip, BW 1.5/2.0, Trim Hint, Hold Ref, ITU bands &amp; Touchstone/CSV export.</span></li>
+            <li><span class="help-tab-tag mono">Tune</span> <span data-i18n="help.tabTune">Giant live single-frequency SWR meter with Best SWR marker and rolling history for hands-on antenna tuning.</span></li>
+            <li><span class="help-tab-tag mono">Filter</span> <span data-i18n="help.tabFilter">2-port S21 analyzer: auto filter type, Insertion Loss, −3 dB cutoffs (fL/fH), geometric fc / fNotch, Q &amp; Show S11.</span></li>
+            <li><span class="help-tab-tag mono">Cable</span> <span data-i18n="help.tabCable">Coax length (m/ft), OPEN/SHORT/LOADED detection, one-way loss, Calibrate VF with known length &amp; Unknown Z₀.</span></li>
+            <li><span class="help-tab-tag mono">Choke</span> <span data-i18n="help.tabChoke">2-port series common-mode choke check (G3TXQ): dB attenuation, |Zcm|/R/X, resistive vs. reactive &amp; band table.</span></li>
+            <li><span class="help-tab-tag mono">Multi-Band</span> <span data-i18n="help.tabMultiband">Sequential antenna scan across amateur bands with VSWR bar chart; click any bar or row to inspect in VNA.</span></li>
+          </ul>
+        </section>
+
+        <section class="help-section">
+          <h3 class="help-section-title" data-i18n="help.shortcutsTitle">Key Shortcuts</h3>
+          <div class="help-shortcuts-grid mono">
+            <div class="help-sc-item"><kbd>Click</kbd> <span data-i18n="help.scPin">Pin / unpin chart marker</span></div>
+            <div class="help-sc-item"><kbd>Esc</kbd> <span data-i18n="help.scEsc">Unpin marker / close dialog</span></div>
+            <div class="help-sc-item"><kbd>← / →</kbd> <span data-i18n="help.scArrows">Step pinned marker (Shift: ×10)</span></div>
+            <div class="help-sc-item"><kbd>Enter</kbd> <span data-i18n="help.scEnter">Run scan from Start / Stop</span></div>
+            <div class="help-sc-item"><kbd>Wheel</kbd> <span data-i18n="help.scWheel">Zoom span (Shift: pan)</span></div>
+            <div class="help-sc-item"><kbd>Space</kbd> <span data-i18n="help.scSpace">Start / stop live sweep</span></div>
+          </div>
+        </section>
+
+        <div class="help-footer">
+          <a
+            id="link-help-manual"
+            class="btn btn-primary help-manual-link"
+            href="https://github.com/Juanvelo/SAA2-DipStick/blob/main/docs/USER_MANUAL_EN.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-i18n="help.manualLink"
+          >
+            Open Full User Manual ↗
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

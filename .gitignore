@@ -1,6 +1,7 @@
 # Build artifacts and release binaries
 build/
 releases/
+_site/
 *.o
 *.elf
 *.bin

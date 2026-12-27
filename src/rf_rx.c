@@ -737,3 +737,82 @@ void rf_rx_measure_s11_s21(rf_rx_s11_t *s11_out, rf_rx_s21_t *s21_out, uint8_t a
     s21_out->thru_mag = (uint16_t)(thru_m + 0.5f);
   }
 }
+
+static int32_t rf_rx_scale_iq_to_i32(float v)
+{
+  /* Escala fija x64: preserva ~22-25 bits de rango dinamico en int32_t sin riesgo de overflow
+     (maximo teorico de 500 muestras 12-bit = 1.024e6 -> x64 = 6.55e7 << INT32_MAX) */
+  float s = v * 64.0f;
+  if (s > 1073741824.0f)  { return 1073741824L; }
+  if (s < -1073741824.0f) { return -1073741824L; }
+  return (s >= 0.0f) ? (int32_t)(s + 0.5f) : (int32_t)(s - 0.5f);
+}
+
+void rf_rx_measure_raw_v2(rf_rx_raw_v2_t *out)
+{
+  if (out == 0)
+  {
+    return;
+  }
+
+  /* Unica rafaga DMA1_Ch1 circular continua: 21 bloques = 7.000 ms coherentes en fase */
+  rf_rx_set_path(RF_PATH_ECAL_OPEN);
+  dma_start_circular();
+  uint8_t half_idx = 0U;
+
+  /* 1. ECAL_OPEN -> fwd0 (referencia interna) */
+  for (uint32_t k = 0U; k < RF_SETTLE_BLOCKS; k++)
+  {
+    (void)dma_wait_next_half(&half_idx);
+  }
+  float ref_i = 0.0f;
+  float ref_q = 0.0f;
+  for (uint32_t k = 0U; k < RF_MEAS_BLOCKS; k++)
+  {
+    const volatile uint16_t *blk = dma_wait_next_half(&half_idx);
+    demod_block_accum(blk, &ref_i, &ref_q);
+  }
+
+  /* 2. REFL -> rev0 (reflexion Puerto 1) sin detener ADC ni DMA */
+  rf_rx_set_path(RF_PATH_REFL);
+  for (uint32_t k = 0U; k < RF_SETTLE_BLOCKS; k++)
+  {
+    (void)dma_wait_next_half(&half_idx);
+  }
+  float refl_i = 0.0f;
+  float refl_q = 0.0f;
+  for (uint32_t k = 0U; k < RF_MEAS_BLOCKS; k++)
+  {
+    const volatile uint16_t *blk = dma_wait_next_half(&half_idx);
+    demod_block_accum(blk, &refl_i, &refl_q);
+  }
+
+  /* 3. THRU -> rev1 (transmision Puerto 2) sin detener ADC ni DMA */
+  rf_rx_set_path(RF_PATH_THRU);
+  for (uint32_t k = 0U; k < RF_SETTLE_BLOCKS; k++)
+  {
+    (void)dma_wait_next_half(&half_idx);
+  }
+  float thru_i = 0.0f;
+  float thru_q = 0.0f;
+  for (uint32_t k = 0U; k < RF_MEAS_BLOCKS; k++)
+  {
+    const volatile uint16_t *blk = dma_wait_next_half(&half_idx);
+    demod_block_accum(blk, &thru_i, &thru_q);
+  }
+
+  dma_channel_enable(DMA1_CHANNEL1, FALSE);
+
+  out->fwd0_re = rf_rx_scale_iq_to_i32(ref_i);
+  out->fwd0_im = rf_rx_scale_iq_to_i32(ref_q);
+  out->rev0_re = rf_rx_scale_iq_to_i32(refl_i);
+  out->rev0_im = rf_rx_scale_iq_to_i32(refl_q);
+  out->rev1_re = rf_rx_scale_iq_to_i32(thru_i);
+  out->rev1_im = rf_rx_scale_iq_to_i32(thru_q);
+
+  /* Proteccion contra division por cero en el host (rev0/fwd0, rev1/fwd0) */
+  if (out->fwd0_re == 0L && out->fwd0_im == 0L)
+  {
+    out->fwd0_re = 1L;
+  }
+}

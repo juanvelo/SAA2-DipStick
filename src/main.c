@@ -27,6 +27,8 @@
 #include "cable_check.h"
 #include "coax_test.h"
 #include "s21_view.h"
+#include "usb_vcp.h"
+#include "protocol_v2.h"
 
 #define APP_VECT_TAB_OFFSET  0x00004000U
 #define LED_PORT             GPIOA
@@ -1081,10 +1083,11 @@ static uint8_t run_cal_s21_wizard(const char *range_name, uint8_t slot,
 
 int main(void)
 {
-  /* Restaurar tabla de vectores a 0x08004000 y habilitar IRQ */
+  /* Restaurar tabla de vectores a 0x08004000, silenciar USB del bootloader DFU y habilitar IRQ */
   nvic_vector_table_set(NVIC_VECTTAB_FLASH, APP_VECT_TAB_OFFSET);
   __DSB();
   __ISB();
+  usb_vcp_quiesce();
   __enable_irq();
 
   /* Reloj a 120 MHz y SysTick a 1 kHz */
@@ -1143,12 +1146,118 @@ int main(void)
   input_set_drag_mode(0U);
   ui_menu_draw(menu_sel, band_idx, cal_ok);
 
+  /* Inicializa USB CDC y protocolo V2 solo cuando reloj, SysTick, RF y LCD estan listos */
+  protocol_v2_init();
+  usb_vcp_init();
+
   uint32_t last_heartbeat_ms = millis();
   uint8_t  heartbeat_on      = 1U;
+  uint8_t  usb_ui_shown      = 0U;
 
   while (1)
   {
     uint32_t now = millis();
+
+    /* Maquina de estados binaria NanoVNA V2 sobre USB CDC (no bloqueante) */
+    protocol_v2_step(now, delay_ms);
+
+    /* Arbitraje pantalla / USB: pausa barrido y refresco local mientras el host controla RF */
+    uint8_t usb_act = protocol_v2_is_usb_active();
+    if (usb_act != 0U)
+    {
+      if (usb_ui_shown == 0U)
+      {
+        protocol_v2_draw_usb_screen();
+        usb_ui_shown = 1U;
+      }
+
+      if ((uint32_t)(now - last_heartbeat_ms) >= 500U)
+      {
+        last_heartbeat_ms = now;
+        heartbeat_on = (uint8_t)(!heartbeat_on);
+        ui_dt_heartbeat(heartbeat_on);
+        gpio_bits_toggle(LED_PORT, LED_PIN);
+      }
+
+      input_event_t uev = input_poll(now);
+      if (uev.type == IN_PREV || uev.type == IN_NEXT ||
+          uev.type == IN_CLICK || uev.type == IN_BACK)
+      {
+        protocol_v2_exit_usb_mode();
+        usb_act = 0U;
+      }
+      else
+      {
+        continue;
+      }
+    }
+
+    if (usb_ui_shown != 0U)
+    {
+      /* Restaura limpiamente la pantalla local activa al salir de USB_ACTIVE */
+      usb_ui_shown = 0U;
+      input_screen_lockout(millis(), SCREEN_LOCKOUT_MS);
+      if (screen == SCR_MENU)
+      {
+        input_set_drag_mode(0U);
+        input_set_softkey_count(4U);
+        ui_menu_draw(menu_sel, band_idx, cal_ok);
+      }
+      else if (screen == SCR_BANDS)
+      {
+        input_set_drag_mode(0U);
+        input_set_softkey_count(4U);
+        ui_band_picker_draw(bp_cat, bp_sel_band, band_idx, cal_ok);
+      }
+      else if (screen == SCR_ANT_CHECK)
+      {
+        cal_ok         = (bands_load_cal_for_band(band_idx) >= 0) ? 1U : 0U;
+        sweep_idx      = 0U;
+        has_prev_trace = 0U;
+        input_set_drag_mode(1U);
+        input_set_softkey_count(4U);
+        antenna_check_draw_static(band_idx, op_mode, target_hz, cal_ok, hold_mode);
+      }
+      else if (screen == SCR_SWR || screen == SCR_SMITH)
+      {
+        cal_ok         = (bands_load_cal_for_band(band_idx) >= 0) ? 1U : 0U;
+        sweep_idx      = 0U;
+        has_prev_trace = 0U;
+        has_marker     = 0U;
+        input_set_drag_mode(1U);
+        input_set_softkey_count(4U);
+        chart_draw_static(screen, band_idx, cal_ok, hold_mode, marker_manual);
+      }
+      else if (screen == SCR_CAL_SETUP)
+      {
+        input_set_drag_mode(0U);
+        input_set_softkey_count(5U);
+        ui_cal_setup_draw(cal_sel, band_idx, cal_ok);
+      }
+      else if (screen == SCR_TUNE)
+      {
+        tune_mode_enter(target_hz, millis());
+      }
+      else if (screen == SCR_CABLE)
+      {
+        cable_check_enter(millis());
+      }
+      else if (screen == SCR_COAX)
+      {
+        coax_test_enter(band_idx, millis());
+      }
+      else if (screen == SCR_SETTINGS)
+      {
+        input_set_drag_mode(0U);
+        input_set_softkey_count(4U);
+        settings_screen_enter(band_idx, cal_ok);
+      }
+      else if (screen == SCR_S21)
+      {
+        s21_view_enter(band_idx, millis());
+      }
+      continue;
+    }
 
     /* Latido visual cada 500 ms en barra superior y LED interno */
     if ((uint32_t)(now - last_heartbeat_ms) >= 500U)

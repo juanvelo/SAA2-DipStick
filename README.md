@@ -59,7 +59,7 @@ Open **[https://juanvelo.github.io/SAA2-DipStick/](https://juanvelo.github.io/SA
 <!-- Placeholder: replace with actual screenshots before final v1.2.0 tag -->
 | SAA2-DipStick Web App (Live Sweep & Smith Chart) | On-Device `USB MODE (V2)` Screen |
 |---|---|
-| ![SAA2-DipStick Web App — placeholder](docs/img/web-app.png) <br> *(Reserved: `docs/img/web-app.png`)* | ![SAA2-DipStick USB MODE (V2) — placeholder](docs/img/usb-mode-v2.jpg) <br> *(Reserved: `docs/img/usb-mode-v2.jpg`)* |
+| ![SAA2-DipStick Web App — placeholder](docs/img/web-app.png) <br>  | ![SAA2-DipStick USB MODE (V2) — placeholder](docs/img/usb-mode-v2.jpg) <br>  |
 
 ---
 

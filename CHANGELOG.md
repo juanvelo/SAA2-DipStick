@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.2.1] - 2026-12-28 (Web App Only)
+
+> **Note:** This is a Web App–only update. No firmware reflashing is required — reload the Web App with `Ctrl + F5` to activate the updated PWA cache (`v18`).
+
+### Added
+- **Interactive Graph Zoom & Pan (`VNA` and `Filter S21`):**
+  - **Box Zoom:** Drag (> 6 px) over linear RF plots to zoom into a frequency span while keeping short clicks (≤ 6 px) strictly for pinning markers.
+  - **Wheel Zoom & Pan:** Mouse wheel zooms centered on the cursor frequency without scrolling the page; `Shift + drag` (or right/middle-click drag) pans within sweep bounds.
+  - **Auto-Y & Reset:** Automatic Y-axis fit to the visible frequency range, with double-click or a compact bilingual `Reset Zoom` button to restore the full sweep.
+  - Full compatibility with offline Demo mode, `Hold Ref` traces, `Daylight` theme, PNG snapshots, and `REC` capture.
+- **Flash FW Screen-Size Guard:** Added a required hardware selector (`2.8 in NanoVNA-SAA2` vs. `4.0 in Zeenko SAA-2N`) with `.bin` filename mismatch validation, bilingual (EN/ES) warning requiring explicit confirmation, and a direct link to GitHub Releases.
+- **Automated Tests:** Added `phase12_v121_zoom_guard.test.mjs` covering zoom/pan state, dual tooltip collision avoidance, and Flash FW guard validation (10/10 test suites passing; 228 EN/ES i18n keys verified).
+
+### Changed
+- **Independent Dual Tooltips (`PIN` + Live Hover):** Decoupled pinned markers from the live cursor across `CartesianChart`, `SmithChart`, and `FilterChart`. Both complete floating readouts (`PIN` and live hover) now stay visible simultaneously with automatic collision avoidance so they never overlap each other or the resonance badge.
+- **PWA Cache:** Updated Service Worker precache to `saa2-dipstick-web-v18` (including `js/chart_zoom.js`).
+
 All notable changes to **SAA2-DipStick** are documented in this file.
 
 ## [1.3.0] - Roadmap

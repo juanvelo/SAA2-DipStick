@@ -57,11 +57,14 @@ import {
 } from './capture.js';
 import {
   validateFirmwareImage,
+  checkFirmwareScreenMatch,
+  DFU_SCREEN_MODELS,
   requestDfuPort,
   probeBootloader,
   flashFirmware,
   closeDfuPort,
 } from './flasher_v2.js';
+import { ChartZoomState } from './chart_zoom.js';
 import {
   t,
   getLang,
@@ -251,6 +254,7 @@ const ui = {
   filterValQ: $('filter-val-q'),
   filterValStopband: $('filter-val-stopband'),
   filterValS11: $('filter-val-s11'),
+  btnFilterResetZoom: $('btn-filter-reset-zoom'),
   canvasFilter: $('canvas-filter'),
 
   tuneInputMHz: $('tune-input-mhz'),
@@ -278,6 +282,9 @@ const ui = {
 
   modalFlash: $('modal-flash'),
   btnDfuClose: $('btn-dfu-close'),
+  btnDfuScreen28: $('btn-dfu-screen-28'),
+  btnDfuScreen40: $('btn-dfu-screen-40'),
+  dfuScreenHint: $('dfu-screen-hint'),
   btnDfuConnect: $('btn-dfu-connect'),
   dfuStatusBadge: $('dfu-status-badge'),
   dfuDeviceInfo: $('dfu-device-info'),
@@ -290,6 +297,9 @@ const ui = {
   dfuFileSha: $('dfu-file-sha'),
   dfuFileSp: $('dfu-file-sp'),
   dfuFileReset: $('dfu-file-reset'),
+  dfuHwWarning: $('dfu-hw-warning'),
+  dfuHwWarningText: $('dfu-hw-warning-text'),
+  dfuHwConfirm: $('dfu-hw-confirm'),
   btnDfuFlash: $('btn-dfu-flash'),
   dfuProgressText: $('dfu-progress-text'),
   dfuProgressBar: $('dfu-progress-bar'),
@@ -357,6 +367,7 @@ const ui = {
   refStatusPill: $('ref-status-pill'),
   btnToggleBands: $('btn-toggle-bands'),
   selectItuRegion: $('select-itu-region'),
+  btnVnaResetZoom: $('btn-vna-reset-zoom'),
   captureToast: $('capture-toast'),
   btnTheme: $('btn-theme'),
   btnCapturePng: $('btn-capture-png'),
@@ -488,6 +499,8 @@ const state = {
   analysis: null,
   hoverIndex: null,
   pinnedIndex: null,
+  vnaZoom: new ChartZoomState({ startHz: 50e6, stopHz: 500e6, autoY: true }),
+  filterZoom: new ChartZoomState({ startHz: 13e6, stopHz: 15.4e6, autoY: true }),
 
   // Track last localized progress & alert so switching EN/ES updates them immediately
   lastProgress: { received: 0, total: 0, key: 'status.ready', params: null, mode: 'idle' },
@@ -496,10 +509,23 @@ const state = {
 
 /* ==================== Charts Initialization ==================== */
 
+function updateVnaZoomUI(z = state.vnaZoom.getRange()) {
+  if (ui.btnVnaResetZoom) {
+    ui.btnVnaResetZoom.classList.toggle('hidden', !z.zoomed);
+  }
+}
+
+function updateFilterZoomUI(z = state.filterZoom.getRange()) {
+  if (ui.btnFilterResetZoom) {
+    ui.btnFilterResetZoom.classList.toggle('hidden', !z.zoomed);
+  }
+}
+
 const cartesianChart = new CartesianChart(ui.canvasCartesian, {
   onHoverIndex: handleHoverIndex,
   onPinIndex: handlePinIndex,
-  onWheelAdjust: handleChartWheelAdjust,
+  zoomState: state.vnaZoom,
+  onZoomChange: updateVnaZoomUI,
 });
 
 const smithChart = new SmithChart(ui.canvasSmith, {
@@ -508,7 +534,10 @@ const smithChart = new SmithChart(ui.canvasSmith, {
 });
 
 const tuneHistoryChart = new TuneHistoryChart(ui.canvasTuneHistory);
-const filterChart = new FilterChart(ui.canvasFilter);
+const filterChart = new FilterChart(ui.canvasFilter, {
+  zoomState: state.filterZoom,
+  onZoomChange: updateFilterZoomUI,
+});
 const cableChart = new CableChart(ui.canvasCable);
 const chokeChart = new ChokeChart(ui.canvasChoke);
 const multiBandChart = new MultiBandChart(ui.canvasMultiband, {
@@ -528,7 +557,7 @@ function handleHoverIndex(index) {
 function handlePinIndex(index) {
   if (index === null) {
     state.pinnedIndex = null;
-  } else if (state.pinnedIndex === index) {
+  } else if (state.pinnedIndex !== null && Math.abs(state.pinnedIndex - index) <= 1) {
     state.pinnedIndex = null;
   } else {
     state.pinnedIndex = index;
@@ -543,6 +572,7 @@ function syncCursorViews() {
   const isPinned = state.pinnedIndex !== null;
   ui.btnUnpin.classList.toggle('hidden', !isPinned);
 
+  // Live hover always drives the dynamic readout while over a chart; leaving reverts to the pinned point
   const displayIdx = state.hoverIndex !== null ? state.hoverIndex : state.pinnedIndex;
   if (displayIdx !== null && displayIdx >= 0 && displayIdx < state.points.length) {
     updateCursorCard(state.points[displayIdx]);
@@ -1878,12 +1908,13 @@ function syncActivePresetUI() {
 
 function handleSweepParamChange() {
   resetAvgRing();
+  cartesianChart.resetZoom();
   syncActivePresetUI();
 
   try {
     const { startHz, stopHz } = readSweepParams();
     if (state.points.length === 0) {
-      cartesianChart.setData([], null, { startHz, stopHz });
+      cartesianChart.setData([], null, { startHz, stopHz }, { preserveZoom: false });
     }
   } catch {
     // Reported on sweep start
@@ -1894,75 +1925,6 @@ function handleSweepParamChange() {
     state.abortSweep = true;
     state.sweepAbort.abort();
   }
-}
-
-function handleChartWheelAdjust({ mode, direction, anchorFraction }) {
-  const minMHz = FREQ_MIN_HZ / 1e6;
-  const maxMHz = FREQ_MAX_HZ / 1e6;
-  const minSpanMHz = 0.05;
-
-  const startMHz = Number.parseFloat(ui.inputStart.value);
-  const stopMHz = Number.parseFloat(ui.inputStop.value);
-  if (!Number.isFinite(startMHz) || !Number.isFinite(stopMHz) || stopMHz <= startMHz) {
-    return;
-  }
-
-  const span = stopMHz - startMHz;
-  let nextStart = startMHz;
-  let nextStop = stopMHz;
-
-  if (mode === 'pan') {
-    const shift = span * 0.15 * direction;
-    nextStart = startMHz + shift;
-    nextStop = stopMHz + shift;
-    if (nextStart < minMHz) {
-      nextStart = minMHz;
-      nextStop = Math.min(maxMHz, minMHz + span);
-    } else if (nextStop > maxMHz) {
-      nextStop = maxMHz;
-      nextStart = Math.max(minMHz, maxMHz - span);
-    }
-  } else {
-    // Zoom centered on frequency under cursor
-    const anchorMHz = startMHz + anchorFraction * span;
-    const factor = direction < 0 ? 0.8 : 1.25;
-    const newSpan = Math.min(maxMHz - minMHz, Math.max(minSpanMHz, span * factor));
-    nextStart = anchorMHz - anchorFraction * newSpan;
-    nextStop = nextStart + newSpan;
-    if (nextStart < minMHz) {
-      nextStart = minMHz;
-      nextStop = Math.min(maxMHz, minMHz + newSpan);
-    } else if (nextStop > maxMHz) {
-      nextStop = maxMHz;
-      nextStart = Math.max(minMHz, maxMHz - newSpan);
-    }
-  }
-
-  ui.inputStart.value = formatMHzInput(nextStart);
-  ui.inputStop.value = formatMHzInput(nextStop);
-  resetAvgRing();
-  syncActivePresetUI();
-
-  if (state.points.length === 0) {
-    cartesianChart.setData([], null, { startHz: nextStart * 1e6, stopHz: nextStop * 1e6 });
-  }
-
-  if (state.wheelDebounceTimer) {
-    clearTimeout(state.wheelDebounceTimer);
-  }
-  state.wheelDebounceTimer = setTimeout(() => {
-    state.wheelDebounceTimer = null;
-    if (!isSourceReady()) return;
-    if (state.liveMode) {
-      if (state.sweepAbort) {
-        state.restartLivePending = true;
-        state.abortSweep = true;
-        state.sweepAbort.abort();
-      }
-    } else if (!state.isSweeping) {
-      handleSingleScan();
-    }
-  }, 350);
 }
 
 /* ==================== Theme (Dark / Daylight) ==================== */
@@ -2977,12 +2939,13 @@ async function handleFilterStopSweep() {
 function handleFilterParamChange() {
   state.filterAvgRing = [];
   filterChart.clearPin();
+  filterChart.resetZoom();
   syncFilterPresetUI();
 
   try {
     const { startHz, stopHz } = readFilterSweepParams();
     if (state.filterPoints.length === 0) {
-      filterChart.setData([], null, { startHz, stopHz });
+      filterChart.setData([], null, { startHz, stopHz }, { preserveZoom: false });
     }
   } catch {
     // Reported on scan start
@@ -5020,6 +4983,9 @@ const dfuState = {
   statusKey: 'dfu.statusIdle',
   statusKind: 'idle', // 'idle' | 'warn' | 'ready' | 'not-dfu' | 'error'
   deviceInfo: null,
+  selectedScreen: null, // 'saa2_28' | 'saa2n_40' (mandatory)
+  screenCheck: null,
+  mismatchConfirmed: false,
   imageBytes: null,
   validation: null,
   isFlashing: false,
@@ -5064,8 +5030,45 @@ function updateDfuUI() {
   ui.btnDfuClose.disabled = dfuState.isFlashing;
   ui.dfuDropzone.classList.toggle('disabled', dfuState.isFlashing);
 
+  // Mandatory screen size selector UI
+  const is28 = dfuState.selectedScreen === DFU_SCREEN_MODELS.SAA2_28;
+  const is40 = dfuState.selectedScreen === DFU_SCREEN_MODELS.SAA2N_40;
+  if (ui.btnDfuScreen28 && ui.btnDfuScreen40) {
+    ui.btnDfuScreen28.classList.toggle('active', is28);
+    ui.btnDfuScreen28.setAttribute('aria-checked', String(is28));
+    ui.btnDfuScreen28.disabled = dfuState.isFlashing;
+    ui.btnDfuScreen40.classList.toggle('active', is40);
+    ui.btnDfuScreen40.setAttribute('aria-checked', String(is40));
+    ui.btnDfuScreen40.disabled = dfuState.isFlashing;
+  }
+  if (ui.dfuScreenHint) {
+    ui.dfuScreenHint.classList.toggle('hidden', Boolean(dfuState.selectedScreen));
+  }
+
+  // Re-evaluate screen/filename hardware guard
+  const filename = dfuState.validation?.filename || '';
+  const screenCheck = checkFirmwareScreenMatch(dfuState.selectedScreen, filename);
+  dfuState.screenCheck = screenCheck;
+
+  const hasMismatch = Boolean(
+    dfuState.validation && dfuState.validation.valid && dfuState.selectedScreen && screenCheck.mismatch
+  );
+  if (ui.dfuHwWarning && ui.dfuHwWarningText && ui.dfuHwConfirm) {
+    ui.dfuHwWarning.classList.toggle('hidden', !hasMismatch);
+    ui.dfuHwConfirm.checked = Boolean(dfuState.mismatchConfirmed);
+    ui.dfuHwConfirm.disabled = dfuState.isFlashing;
+    if (hasMismatch) {
+      const warnKey =
+        screenCheck.reason === 'EXPECTED_SAA2N'
+          ? 'dfu.mismatchExpected40'
+          : 'dfu.mismatchUnexpected40';
+      ui.dfuHwWarningText.textContent = t(warnKey, { name: filename });
+    }
+  }
+
   const imageValid = Boolean(dfuState.validation && dfuState.validation.valid);
-  ui.btnDfuFlash.disabled = !dfuState.ready || !imageValid || dfuState.isFlashing;
+  const screenGuardOk = Boolean(dfuState.selectedScreen) && (!hasMismatch || dfuState.mismatchConfirmed);
+  ui.btnDfuFlash.disabled = !dfuState.ready || !imageValid || !screenGuardOk || dfuState.isFlashing;
   ui.btnDfuFlash.textContent = dfuState.isFlashing ? t('dfu.flashingBtn') : t('dfu.flashBtn');
 
   if (dfuState.validation) {
@@ -5082,6 +5085,15 @@ function updateDfuUI() {
     ui.dfuDeviceInfo.classList.remove('hidden');
   } else {
     ui.dfuDeviceInfo.classList.add('hidden');
+  }
+}
+
+function handleDfuSelectScreen(screenModel) {
+  if (dfuState.isFlashing) return;
+  if (dfuState.selectedScreen !== screenModel) {
+    dfuState.selectedScreen = screenModel;
+    dfuState.mismatchConfirmed = false;
+    updateDfuUI();
   }
 }
 
@@ -5211,6 +5223,7 @@ async function handleDfuFile(file) {
     const result = await validateFirmwareImage(bytes, file.name);
     dfuState.imageBytes = result.valid ? bytes : null;
     dfuState.validation = result;
+    dfuState.mismatchConfirmed = false;
 
     ui.dfuFileCard.classList.remove('hidden');
     ui.dfuFileName.textContent = result.filename || file.name;
@@ -5248,7 +5261,17 @@ async function handleDfuFile(file) {
 }
 
 async function handleDfuFlash() {
-  if (dfuState.isFlashing || !dfuState.ready || !dfuState.port || !dfuState.imageBytes) return;
+  const hasMismatch = Boolean(dfuState.screenCheck && dfuState.screenCheck.mismatch);
+  if (
+    dfuState.isFlashing ||
+    !dfuState.ready ||
+    !dfuState.port ||
+    !dfuState.imageBytes ||
+    !dfuState.selectedScreen ||
+    (hasMismatch && !dfuState.mismatchConfirmed)
+  ) {
+    return;
+  }
 
   const port = dfuState.port;
   const image = dfuState.imageBytes;
@@ -5650,6 +5673,14 @@ window.addEventListener('keydown', (e) => {
 });
 ui.btnDfuConnect.addEventListener('click', handleDfuConnect);
 ui.btnDfuFlash.addEventListener('click', handleDfuFlash);
+ui.btnDfuScreen28.addEventListener('click', () => handleDfuSelectScreen(DFU_SCREEN_MODELS.SAA2_28));
+ui.btnDfuScreen40.addEventListener('click', () => handleDfuSelectScreen(DFU_SCREEN_MODELS.SAA2N_40));
+ui.dfuHwConfirm.addEventListener('change', () => {
+  dfuState.mismatchConfirmed = Boolean(ui.dfuHwConfirm.checked);
+  updateDfuUI();
+});
+ui.btnVnaResetZoom.addEventListener('click', () => cartesianChart.resetZoom());
+ui.btnFilterResetZoom.addEventListener('click', () => filterChart.resetZoom());
 
 ui.dfuDropzone.addEventListener('click', () => {
   if (!dfuState.isFlashing) ui.dfuFileInput.click();
@@ -5805,6 +5836,8 @@ function init() {
   updateExportButtons();
   updateRefUI();
   updateBandControlsUI();
+  updateVnaZoomUI();
+  updateFilterZoomUI();
   syncActivePresetUI();
   syncFilterPresetUI();
   syncCableVfUI();

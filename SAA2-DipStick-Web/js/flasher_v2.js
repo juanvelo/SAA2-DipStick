@@ -50,6 +50,76 @@ export const FW_MIN_BYTES = 4096;
 export const FW_MAX_BYTES = 245760; // 240 KB max app region from 0x08004000..0x0803FFFF
 export const DFU_CHUNK_BYTES = 128; // Divides 2048 B Flash pages evenly (16 x 128 = 2048)
 
+export const DFU_SCREEN_MODELS = Object.freeze({
+  SAA2_28: 'saa2_28',
+  SAA2N_40: 'saa2n_40',
+});
+
+export const GITHUB_RELEASES_URL = 'https://github.com/Juanvelo/SAA2-DipStick/releases';
+
+const SCREEN_40_TOKEN_RE = /(?:^|[^a-z0-9])(saa[-_ ]?2n|4[._]0|4in|4-in|480x320|st7796)(?:$|[^a-z0-9])|saa2n/i;
+const SCREEN_28_TOKEN_RE = /(?:^|[^a-z0-9])(2[._]8|320x240|ili9341)(?:$|[^a-z0-9])/i;
+
+/**
+ * Hardware screen-size guard for DFU firmware selection:
+ * Checks whether the selected `.bin` filename matches the mandatory target screen model
+ * (`'saa2_28'` for 2.8" NanoVNA-SAA2 vs `'saa2n_40'` for 4.0" Zeenko SAA-2N).
+ *
+ * @param {'saa2_28'|'saa2n_40'|null|undefined} screenModel
+ * @param {string} filename
+ * @returns {{ ok: boolean, mismatch: boolean, reason: string | null, screenModel: string | null, filename: string }}
+ */
+export function checkFirmwareScreenMatch(screenModel, filename) {
+  const cleanName = String(filename || '').trim();
+  if (screenModel !== DFU_SCREEN_MODELS.SAA2_28 && screenModel !== DFU_SCREEN_MODELS.SAA2N_40) {
+    return {
+      ok: false,
+      mismatch: false,
+      reason: 'NO_SCREEN_SELECTED',
+      screenModel: null,
+      filename: cleanName,
+    };
+  }
+
+  if (!cleanName) {
+    return {
+      ok: true,
+      mismatch: false,
+      reason: null,
+      screenModel,
+      filename: '',
+    };
+  }
+
+  const has40 = SCREEN_40_TOKEN_RE.test(cleanName);
+  const has28 = SCREEN_28_TOKEN_RE.test(cleanName);
+
+  if (screenModel === DFU_SCREEN_MODELS.SAA2N_40) {
+    if (!has40 || has28) {
+      return {
+        ok: false,
+        mismatch: true,
+        reason: 'EXPECTED_SAA2N',
+        screenModel,
+        filename: cleanName,
+      };
+    }
+    return { ok: true, mismatch: false, reason: null, screenModel, filename: cleanName };
+  }
+
+  // screenModel === 'saa2_28'
+  if (has40) {
+    return {
+      ok: false,
+      mismatch: true,
+      reason: 'UNEXPECTED_SAA2N',
+      screenModel,
+      filename: cleanName,
+    };
+  }
+  return { ok: true, mismatch: false, reason: null, screenModel, filename: cleanName };
+}
+
 const PROBE_TIMEOUT_MS = 1800;
 const BLOCK_ACK_TIMEOUT_MS = 5000; // Covers AT32F403A / GD32F303 2 KB page erase + write
 

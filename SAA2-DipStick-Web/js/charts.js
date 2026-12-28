@@ -9,6 +9,12 @@
 
 import { formatVswr, formatDb } from './rf_math.js';
 import { getVisibleBands, DEFAULT_ITU_REGION } from './bands.js';
+import {
+  ChartZoomState,
+  BOX_ZOOM_DRAG_THRESHOLD_PX,
+  isBoxZoomDrag,
+  placeFloatingBox,
+} from './chart_zoom.js';
 import { t } from './i18n.js';
 
 export const CHART_THEMES = Object.freeze({
@@ -75,6 +81,11 @@ export const CHART_THEMES = Object.freeze({
     snapHdrDivider: '#1b2636',
     snapHdrDip: '#86efac',
     snapFrameBorder: '#1e2a3b',
+    zoomBoxFill: 'rgba(56, 189, 248, 0.16)',
+    zoomBoxBorder: 'rgba(56, 189, 248, 0.85)',
+    zoomBadgeBg: 'rgba(14, 165, 233, 0.18)',
+    zoomBadgeBorder: 'rgba(56, 189, 248, 0.72)',
+    zoomBadgeText: '#bae6fd',
   }),
   daylight: Object.freeze({
     name: 'daylight',
@@ -139,6 +150,11 @@ export const CHART_THEMES = Object.freeze({
     snapHdrDivider: '#cbd5e1',
     snapHdrDip: '#15803d',
     snapFrameBorder: '#94a3b8',
+    zoomBoxFill: 'rgba(2, 132, 199, 0.16)',
+    zoomBoxBorder: 'rgba(3, 105, 161, 0.9)',
+    zoomBadgeBg: 'rgba(2, 132, 199, 0.12)',
+    zoomBadgeBorder: '#0284c7',
+    zoomBadgeText: '#0369a1',
   }),
 });
 
@@ -196,11 +212,14 @@ function niceStep(range, targetTicks) {
 /* ==================== 1. Gráfico Cartesiano (VSWR / S11 dB / S21 dB) ==================== */
 
 export class CartesianChart {
-  constructor(canvas, { onHoverIndex = null, onPinIndex = null, onWheelAdjust = null } = {}) {
+  constructor(
+    canvas,
+    { onHoverIndex = null, onPinIndex = null, zoomState = null, onZoomChange = null } = {}
+  ) {
     this.canvas = canvas;
     this.onHoverIndex = onHoverIndex;
     this.onPinIndex = onPinIndex;
-    this.onWheelAdjust = onWheelAdjust;
+    this.onZoomChange = onZoomChange;
 
     this.points = [];
     this.refPoints = null;
@@ -212,12 +231,27 @@ export class CartesianChart {
     this.showBands = true;
     this.ituRegion = DEFAULT_ITU_REGION;
 
+    this.zoom =
+      zoomState instanceof ChartZoomState
+        ? zoomState
+        : new ChartZoomState({ startHz: 50e6, stopHz: 500e6, autoY: true });
+    this.zoom.subscribe((z) => {
+      if (typeof this.onZoomChange === 'function') this.onZoomChange(z);
+      this.render();
+    });
+
+    this._drag = null;
+    this._suppressNextClick = false;
+    this._suppressContextUntil = 0;
+    this._lastPinBoxRect = null;
+    this._lastHoverBoxRect = null;
+
     this._plotRect = { x: 56, y: 34, w: 300, h: 200 };
     this._bindEvents();
     this._observeResize();
   }
 
-  setData(points, analysis, freqRange = null) {
+  setData(points, analysis, freqRange = null, { preserveZoom = true } = {}) {
     this.points = points || [];
     this.analysis = analysis || null;
     if (freqRange) {
@@ -228,7 +262,43 @@ export class CartesianChart {
         stopHz: this.points[this.points.length - 1].freqHz,
       };
     }
+
+    const fullStart =
+      this.points.length >= 2 ? this.points[0].freqHz : this.freqRange.startHz;
+    const fullStop =
+      this.points.length >= 2
+        ? this.points[this.points.length - 1].freqHz
+        : this.freqRange.stopHz;
+    if (Number.isFinite(fullStart) && Number.isFinite(fullStop) && fullStop > fullStart) {
+      this.zoom.setBounds(fullStart, fullStop, { preserveZoom });
+    }
+
     this.render();
+  }
+
+  resetZoom() {
+    this._drag = null;
+    const changed = this.zoom.reset();
+    if (!changed) this.render();
+    return changed;
+  }
+
+  isZoomed() {
+    return this.zoom.zoomed;
+  }
+
+  _getVisibleFreqRange() {
+    const fullStart =
+      this.points.length >= 2 ? this.points[0].freqHz : this.freqRange.startHz;
+    const fullStop =
+      this.points.length >= 2
+        ? this.points[this.points.length - 1].freqHz
+        : this.freqRange.stopHz;
+    const zr = this.zoom.getRange();
+    if (zr.zoomed && zr.stopHz > zr.startHz) {
+      return { fStart: zr.startHz, fStop: zr.stopHz, fullStart, fullStop, zoomed: true };
+    }
+    return { fStart: fullStart, fStop: fullStop, fullStart, fullStop, zoomed: false };
   }
 
   setVisibleTraces(visible) {
@@ -254,45 +324,202 @@ export class CartesianChart {
   }
 
   _bindEvents() {
+    const getLocalPos = (e) => {
+      const rect = this.canvas.getBoundingClientRect();
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    };
+
+    const clampPlotX = (x) => {
+      const p = this._plotRect;
+      return Math.min(p.x + p.w, Math.max(p.x, x));
+    };
+
+    const finishDrag = () => {
+      const drag = this._drag;
+      if (!drag) return;
+      this._drag = null;
+      this.canvas.style.cursor = 'crosshair';
+
+      const p = this._plotRect;
+      if (drag.kind === 'box' && drag.moved && p.w > 0) {
+        this._suppressNextClick = true;
+        const xA = clampPlotX(drag.startX);
+        const xB = clampPlotX(drag.currX);
+        const fracA = (xA - p.x) / p.w;
+        const fracB = (xB - p.x) / p.w;
+        this.zoom.zoomToBox(fracA, fracB);
+      } else if (drag.kind === 'pan' && drag.moved) {
+        this._suppressNextClick = true;
+        if (drag.button === 2) {
+          this._suppressContextUntil = Date.now() + 300;
+        }
+        this.render();
+      }
+    };
+
+    this.canvas.addEventListener('mousedown', (e) => {
+      // Fresh mouse press never inherits a stale click suppression from an earlier off-canvas drag
+      this._suppressNextClick = false;
+
+      const { x, y } = getLocalPos(e);
+      const p = this._plotRect;
+      if (x < p.x - 6 || x > p.x + p.w + 6 || y < p.y || y > p.y + p.h) return;
+
+      const { fStart, fStop, fullStart, fullStop, zoomed } = this._getVisibleFreqRange();
+      if (!Number.isFinite(fullStart) || !Number.isFinite(fullStop) || fullStop <= fullStart) {
+        return;
+      }
+
+      const isPanGesture = e.button === 2 || e.button === 1 || (e.button === 0 && e.shiftKey);
+      if (isPanGesture) {
+        if (!zoomed) return;
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        this._drag = {
+          kind: 'pan',
+          button: e.button,
+          startX: x,
+          currX: x,
+          moved: false,
+          panStartHz: fStart,
+          panStopHz: fStop,
+          startSpanHz: fStop - fStart,
+        };
+        this.canvas.style.cursor = 'grabbing';
+        if (this.onHoverIndex) this.onHoverIndex(null);
+        return;
+      }
+
+      if (e.button === 0) {
+        this._drag = {
+          kind: 'box',
+          button: 0,
+          startX: clampPlotX(x),
+          currX: clampPlotX(x),
+          moved: false,
+        };
+      }
+    });
+
+    const onWindowMouseMove = (e) => {
+      const drag = this._drag;
+      if (!drag) return;
+      const { x } = getLocalPos(e);
+      const p = this._plotRect;
+
+      if (drag.kind === 'box') {
+        const clampedX = clampPlotX(x);
+        if (!drag.moved && isBoxZoomDrag(drag.startX, clampedX, BOX_ZOOM_DRAG_THRESHOLD_PX)) {
+          drag.moved = true;
+          this.canvas.style.cursor = 'col-resize';
+          if (this.onHoverIndex) this.onHoverIndex(null);
+        }
+        if (drag.moved) {
+          drag.currX = clampedX;
+          this.render();
+        }
+      } else if (drag.kind === 'pan' && p.w > 0) {
+        const dx = x - drag.startX;
+        if (!drag.moved && Math.abs(dx) > 2) {
+          drag.moved = true;
+        }
+        if (drag.moved) {
+          drag.currX = x;
+          const shiftHz = -(dx / p.w) * drag.startSpanHz;
+          const span = drag.startSpanHz;
+          let nextStart = drag.panStartHz + shiftHz;
+          let nextStop = nextStart + span;
+          if (nextStart < this.zoom.fullStartHz) {
+            nextStart = this.zoom.fullStartHz;
+            nextStop = Math.min(this.zoom.fullStopHz, nextStart + span);
+          } else if (nextStop > this.zoom.fullStopHz) {
+            nextStop = this.zoom.fullStopHz;
+            nextStart = Math.max(this.zoom.fullStartHz, nextStop - span);
+          }
+          this.zoom._applyRange(nextStart, nextStop);
+        }
+      }
+    };
+
+    const onWindowMouseUp = () => {
+      if (this._drag) finishDrag();
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('mousemove', onWindowMouseMove);
+      window.addEventListener('mouseup', onWindowMouseUp);
+    }
+
     this.canvas.addEventListener('mousemove', (e) => {
+      if (this._drag && this._drag.moved) return;
+      if (e.shiftKey && this.zoom.zoomed) {
+        this.canvas.style.cursor = 'grab';
+      } else {
+        this.canvas.style.cursor = 'crosshair';
+      }
       if (this.points.length === 0) return;
       const idx = this._clientXToIndex(e.clientX);
       if (this.onHoverIndex) this.onHoverIndex(idx);
     });
 
     this.canvas.addEventListener('mouseleave', () => {
+      if (this._drag && this._drag.moved) return;
+      this.canvas.style.cursor = 'crosshair';
       if (this.onHoverIndex) this.onHoverIndex(null);
     });
 
     this.canvas.addEventListener('click', (e) => {
+      if (this._suppressNextClick) {
+        this._suppressNextClick = false;
+        return;
+      }
       if (this.points.length === 0) return;
       const idx = this._clientXToIndex(e.clientX);
       if (this.onPinIndex) this.onPinIndex(idx);
     });
 
-    this.canvas.addEventListener('dblclick', () => {
+    this.canvas.addEventListener('contextmenu', (e) => {
+      if (Date.now() < this._suppressContextUntil || this.zoom.zoomed) {
+        e.preventDefault();
+      }
+    });
+
+    this.canvas.addEventListener('dblclick', (e) => {
+      if (this.zoom.zoomed) {
+        e.preventDefault();
+        this.resetZoom();
+        return;
+      }
       if (this.onPinIndex) this.onPinIndex(null);
     });
 
     this.canvas.addEventListener(
       'wheel',
       (e) => {
-        if (!this.onWheelAdjust) return;
+        // Always prevent page scrolling while pointer is over the RF canvas
+        e.preventDefault();
         const rect = this.canvas.getBoundingClientRect();
         const x = e.clientX - rect.left;
         const p = this._plotRect;
         if (x < p.x - 10 || x > p.x + p.w + 10) return;
 
-        e.preventDefault();
+        const { fullStart, fullStop } = this._getVisibleFreqRange();
+        if (!Number.isFinite(fullStart) || !Number.isFinite(fullStop) || fullStop <= fullStart) {
+          return;
+        }
+        if (this.zoom.fullStopHz <= this.zoom.fullStartHz) {
+          this.zoom.setBounds(fullStart, fullStop, { preserveZoom: false });
+        }
+
         const frac = Math.min(1, Math.max(0, (x - p.x) / Math.max(1, p.w)));
         const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
         if (delta === 0) return;
 
-        this.onWheelAdjust({
-          mode: e.shiftKey ? 'pan' : 'zoom',
-          direction: delta > 0 ? 1 : -1,
-          anchorFraction: frac,
-        });
+        if (e.shiftKey) {
+          this.zoom.panByFraction((delta > 0 ? 1 : -1) * 0.15);
+        } else {
+          const factor = delta < 0 ? 0.8 : 1.25;
+          this.zoom.zoomAtFraction(frac, factor);
+        }
       },
       { passive: false }
     );
@@ -331,8 +558,7 @@ export class CartesianChart {
       return null;
     }
     const frac = Math.min(1, Math.max(0, (x - p.x) / Math.max(1, p.w)));
-    const fStart = this.points[0].freqHz;
-    const fStop = this.points[this.points.length - 1].freqHz;
+    const { fStart, fStop } = this._getVisibleFreqRange();
     const targetHz = fStart + frac * (fStop - fStart);
 
     let lo = 0;
@@ -350,21 +576,55 @@ export class CartesianChart {
     return lo;
   }
 
-  _computeScales() {
+  _computeScales(viewStartHz = null, viewStopHz = null) {
     const showVswr = this.visible.vswr;
     const showDb = this.visible.s11 || this.visible.s21;
 
+    // Select visible slice for auto-Y adjustment when zoomed in
+    let sampleSlice = this.points;
+    if (
+      this.zoom.autoY &&
+      this.zoom.zoomed &&
+      this.points.length >= 2 &&
+      Number.isFinite(viewStartHz) &&
+      Number.isFinite(viewStopHz) &&
+      viewStopHz > viewStartHz
+    ) {
+      const vis = [];
+      for (let i = 0; i < this.points.length; i++) {
+        const f = this.points[i].freqHz;
+        if (f >= viewStartHz && f <= viewStopHz) {
+          vis.push(this.points[i]);
+        }
+      }
+      if (vis.length >= 2) sampleSlice = vis;
+    }
+
     let vswrMax = 6.0;
-    if (this.analysis && this.analysis.minPoint && this.analysis.minPoint.s11.vswr > 3.5) {
+    if (this.zoom.zoomed && sampleSlice.length >= 2 && showVswr) {
+      let minV = Infinity;
+      let maxV = 1.0;
+      for (const pt of sampleSlice) {
+        const v = pt.s11.vswr;
+        if (Number.isFinite(v)) {
+          if (v < minV) minV = v;
+          if (v < 25 && v > maxV) maxV = v;
+        }
+      }
+      if (minV > 3.5) vswrMax = 10.0;
+      else if (maxV <= 2.6) vswrMax = 3.0;
+      else if (maxV <= 4.5) vswrMax = 5.0;
+      else vswrMax = 6.0;
+    } else if (this.analysis && this.analysis.minPoint && this.analysis.minPoint.s11.vswr > 3.5) {
       vswrMax = 10.0;
     }
 
     let dbTop = 5;
     let dbBottom = -60;
-    if (showDb && this.points.length > 0) {
+    if (showDb && sampleSlice.length > 0) {
       let minDb = 0;
       let maxDb = -120;
-      for (const pt of this.points) {
+      for (const pt of sampleSlice) {
         if (this.visible.s11) {
           if (pt.s11.s11Db < minDb) minDb = pt.s11.s11Db;
           if (pt.s11.s11Db > maxDb) maxDb = pt.s11.s11Db;
@@ -377,6 +637,7 @@ export class CartesianChart {
       if (maxDb > 4.5) dbTop = 10;
       if (minDb < -75) dbBottom = -100;
       else if (minDb < -55) dbBottom = -80;
+      else if (this.zoom.zoomed && minDb > -35) dbBottom = -40;
       else dbBottom = -60;
     }
 
@@ -385,7 +646,8 @@ export class CartesianChart {
 
   render() {
     const { ctx, width, height } = setupHiDPI(this.canvas);
-    const scales = this._computeScales();
+    const { fStart, fStop, zoomed } = this._getVisibleFreqRange();
+    const scales = this._computeScales(fStart, fStop);
     const pal = getChartTheme();
 
     ctx.fillStyle = pal.outerBg;
@@ -399,12 +661,6 @@ export class CartesianChart {
     const plotH = Math.max(40, height - padTop - padBottom);
     this._plotRect = { x: padLeft, y: padTop, w: plotW, h: plotH };
 
-    const fStart =
-      this.points.length >= 2 ? this.points[0].freqHz : this.freqRange.startHz;
-    const fStop =
-      this.points.length >= 2
-        ? this.points[this.points.length - 1].freqHz
-        : this.freqRange.stopHz;
     const fSpan = Math.max(1, fStop - fStart);
 
     const freqToX = (hz) => padLeft + ((hz - fStart) / fSpan) * plotW;
@@ -448,6 +704,27 @@ export class CartesianChart {
     ctx.strokeRect(padLeft + 0.5, padTop + 0.5, plotW - 1, plotH - 1);
 
     this._drawLegend(ctx, padLeft, 18, pal);
+
+    if (zoomed) {
+      const zTxt = `ZOOM ${(fStart / 1e6).toFixed(2)}–${(fStop / 1e6).toFixed(2)} MHz`;
+      ctx.save();
+      ctx.font = `700 10px ${FONT_MONO}`;
+      const zw = ctx.measureText(zTxt).width + 12;
+      const zx = padLeft + plotW - zw;
+      const zy = 9;
+      ctx.fillStyle = pal.zoomBadgeBg;
+      ctx.strokeStyle = pal.zoomBadgeBorder;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(zx, zy, zw, 18, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = pal.zoomBadgeText;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(zTxt, zx + zw / 2, zy + 9.5);
+      ctx.restore();
+    }
 
     if (this.points.length === 0 && !this.refPoints) {
       ctx.fillStyle = pal.textMuted;
@@ -522,98 +799,190 @@ export class CartesianChart {
     if (this.analysis && this.analysis.minPoint) {
       const rp = this.analysis.minPoint;
       const rx = freqToX(rp.freqHz);
-      const ry = scales.showVswr
-        ? vswrToY(rp.s11.vswr)
-        : this.visible.s11
-        ? dbToY(rp.s11.s11Db)
-        : dbToY(rp.s21.db);
+      if (rx >= padLeft && rx <= padLeft + plotW) {
+        const ry = scales.showVswr
+          ? vswrToY(rp.s11.vswr)
+          : this.visible.s11
+          ? dbToY(rp.s11.s11Db)
+          : dbToY(rp.s21.db);
 
-      ctx.save();
-      ctx.strokeStyle = pal.resGuide;
-      ctx.setLineDash([3, 3]);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(rx, padTop);
-      ctx.lineTo(rx, padTop + plotH);
-      ctx.stroke();
-      ctx.restore();
+        ctx.save();
+        ctx.strokeStyle = pal.resGuide;
+        ctx.setLineDash([3, 3]);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(rx, padTop);
+        ctx.lineTo(rx, padTop + plotH);
+        ctx.stroke();
+        ctx.restore();
 
-      ctx.save();
-      ctx.fillStyle = pal.res;
-      ctx.strokeStyle = pal.dotStroke;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(rx, ry - 6);
-      ctx.lineTo(rx + 6, ry);
-      ctx.lineTo(rx, ry + 6);
-      ctx.lineTo(rx - 6, ry);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
+        ctx.save();
+        ctx.fillStyle = pal.res;
+        ctx.strokeStyle = pal.dotStroke;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(rx, ry - 6);
+        ctx.lineTo(rx + 6, ry);
+        ctx.lineTo(rx, ry + 6);
+        ctx.lineTo(rx - 6, ry);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
 
-      const label = `Min ${formatVswr(rp.s11.vswr)} @ ${(rp.freqHz / 1e6).toFixed(2)} MHz`;
-      ctx.font = `600 10.5px ${FONT_MONO}`;
-      const tw = ctx.measureText(label).width;
-      const boxW = tw + 12;
-      const boxH = 20;
-      let bx = rx + 10;
-      if (bx + boxW > padLeft + plotW - 4) bx = rx - boxW - 10;
-      let by = ry - boxH - 8;
-      if (by < padTop + 4) by = ry + 10;
-      resBoxRect = { x: bx, y: by, w: boxW, h: boxH };
+        const label = `Min ${formatVswr(rp.s11.vswr)} @ ${(rp.freqHz / 1e6).toFixed(2)} MHz`;
+        ctx.font = `600 10.5px ${FONT_MONO}`;
+        const tw = ctx.measureText(label).width;
+        const boxW = tw + 12;
+        const boxH = 20;
+        let bx = rx + 10;
+        if (bx + boxW > padLeft + plotW - 4) bx = rx - boxW - 10;
+        let by = ry - boxH - 8;
+        if (by < padTop + 4) by = ry + 10;
+        resBoxRect = { x: bx, y: by, w: boxW, h: boxH };
 
-      ctx.fillStyle = pal.resBoxBg;
-      ctx.strokeStyle = pal.resBoxBorder;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.roundRect(bx, by, boxW, boxH, 4);
-      ctx.fill();
-      ctx.stroke();
+        ctx.fillStyle = pal.resBoxBg;
+        ctx.strokeStyle = pal.resBoxBorder;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, boxW, boxH, 4);
+        ctx.fill();
+        ctx.stroke();
 
-      ctx.fillStyle = pal.resBoxText;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(label, bx + 6, by + boxH / 2 + 0.5);
+        ctx.fillStyle = pal.resBoxText;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, bx + 6, by + boxH / 2 + 0.5);
+      }
     }
 
-    const displayIdx = this.activeIndex !== null ? this.activeIndex : this.pinnedIndex;
-    if (displayIdx !== null && displayIdx >= 0 && displayIdx < this.points.length) {
-      const cp = this.points[displayIdx];
-      const cx = freqToX(cp.freqHz);
-      const isPinnedOnly = this.activeIndex === null && this.pinnedIndex !== null;
+    const isDragging = Boolean(this._drag && this._drag.moved);
+    const hasPin =
+      this.pinnedIndex !== null && this.pinnedIndex >= 0 && this.pinnedIndex < this.points.length;
+    const hasHover =
+      !isDragging &&
+      this.activeIndex !== null &&
+      this.activeIndex >= 0 &&
+      this.activeIndex < this.points.length;
 
-      ctx.save();
-      ctx.strokeStyle = isPinnedOnly ? pal.pinLine : pal.cursorLine;
-      ctx.setLineDash([4, 3]);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(cx, padTop);
-      ctx.lineTo(cx, padTop + plotH);
-      ctx.stroke();
-      ctx.restore();
-
+    const drawMarkerDots = (x, pt, pinnedStyle = false) => {
       const drawDot = (y, color) => {
+        if (pinnedStyle) {
+          ctx.beginPath();
+          ctx.arc(x, y, 7, 0, Math.PI * 2);
+          ctx.fillStyle = pal.pinHalo;
+          ctx.fill();
+        }
         ctx.beginPath();
-        ctx.arc(cx, y, 4.5, 0, Math.PI * 2);
+        ctx.arc(x, y, 4.5, 0, Math.PI * 2);
         ctx.fillStyle = color;
         ctx.fill();
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = pal.dotStroke;
+        ctx.lineWidth = pinnedStyle ? 1.8 : 1.5;
+        ctx.strokeStyle = pinnedStyle ? pal.pin : pal.dotStroke;
         ctx.stroke();
       };
+      if (this.visible.s21) drawDot(dbToY(pt.s21.db), pal.s21);
+      if (this.visible.s11) drawDot(dbToY(pt.s11.s11Db), pal.s11);
+      if (this.visible.vswr) drawDot(vswrToY(pt.s11.vswr), pal.vswr);
+    };
 
-      if (this.visible.s21) drawDot(dbToY(cp.s21.db), pal.s21);
-      if (this.visible.s11) drawDot(dbToY(cp.s11.s11Db), pal.s11);
-      if (this.visible.vswr) drawDot(vswrToY(cp.s11.vswr), pal.vswr);
+    this._lastPinBoxRect = null;
+    this._lastHoverBoxRect = null;
 
-      this._drawFloatingReadout(ctx, cp, cx, isPinnedOnly, this._plotRect, resBoxRect, pal);
+    // Layer 1: Pinned marker — ALWAYS draws its full readout box (PIN badge, Freq, VSWR, S11, S21, Z)
+    let pinBoxRect = null;
+    if (hasPin) {
+      const pp = this.points[this.pinnedIndex];
+      const px = freqToX(pp.freqHz);
+      if (px >= padLeft && px <= padLeft + plotW) {
+        ctx.save();
+        ctx.strokeStyle = pal.pinLine;
+        ctx.setLineDash([4, 3]);
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(px, padTop);
+        ctx.lineTo(px, padTop + plotH);
+        ctx.stroke();
+        ctx.restore();
+
+        drawMarkerDots(px, pp, true);
+
+        if (!isDragging) {
+          const pinAvoid = resBoxRect ? [resBoxRect] : [];
+          pinBoxRect = this._drawFloatingReadout(ctx, pp, px, true, this._plotRect, pinAvoid, pal);
+          this._lastPinBoxRect = pinBoxRect;
+        }
+      }
+    }
+
+    // Layer 2: Live hover tracking crosshair + full dynamic floating readout (auto-avoids PIN box)
+    if (hasHover && (!hasPin || this.activeIndex !== this.pinnedIndex)) {
+      const cp = this.points[this.activeIndex];
+      const cx = freqToX(cp.freqHz);
+      if (cx >= padLeft && cx <= padLeft + plotW) {
+        ctx.save();
+        ctx.strokeStyle = pal.cursorLine;
+        ctx.setLineDash([4, 3]);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(cx, padTop);
+        ctx.lineTo(cx, padTop + plotH);
+        ctx.stroke();
+        ctx.restore();
+
+        drawMarkerDots(cx, cp, false);
+        const hoverAvoid = [resBoxRect, pinBoxRect].filter(Boolean);
+        this._lastHoverBoxRect = this._drawFloatingReadout(
+          ctx,
+          cp,
+          cx,
+          false,
+          this._plotRect,
+          hoverAvoid,
+          pal
+        );
+      }
+    }
+
+    // Box Zoom semi-transparent selection overlay
+    if (this._drag && this._drag.kind === 'box' && this._drag.moved) {
+      const x1 = Math.min(this._drag.startX, this._drag.currX);
+      const x2 = Math.max(this._drag.startX, this._drag.currX);
+      const bw = Math.max(1, x2 - x1);
+      ctx.save();
+      ctx.fillStyle = pal.zoomBoxFill;
+      ctx.fillRect(x1, padTop, bw, plotH);
+      ctx.strokeStyle = pal.zoomBoxBorder;
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(x1 + 0.5, padTop + 0.5, bw - 1, plotH - 1);
+
+      const f1 = fStart + ((x1 - padLeft) / plotW) * fSpan;
+      const f2 = fStart + ((x2 - padLeft) / plotW) * fSpan;
+      const lbl = `${(f1 / 1e6).toFixed(3)} – ${(f2 / 1e6).toFixed(3)} MHz`;
+      ctx.setLineDash([]);
+      ctx.font = `700 10.5px ${FONT_MONO}`;
+      const lw = ctx.measureText(lbl).width + 12;
+      const lx = Math.min(padLeft + plotW - lw - 4, Math.max(padLeft + 4, (x1 + x2) / 2 - lw / 2));
+      const ly = padTop + 8;
+      ctx.fillStyle = pal.tipBg;
+      ctx.strokeStyle = pal.zoomBoxBorder;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(lx, ly, lw, 20, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = pal.tipHeader;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(lbl, lx + lw / 2, ly + 10.5);
+      ctx.restore();
     }
 
     ctx.restore();
   }
 
-  _drawFloatingReadout(ctx, cp, cx, isPinnedOnly, plotRect, resBoxRect, pal) {
+  _drawFloatingReadout(ctx, cp, cx, isPinned, plotRect, avoidRects, pal) {
     const headerText = `${(cp.freqHz / 1e6).toFixed(3)} MHz`;
 
     let zStr;
@@ -647,8 +1016,12 @@ export class CartesianChart {
     const swatchGap = 10;
 
     ctx.save();
+    const pinBadge = isPinned ? 'PIN' : '';
     ctx.font = `700 11px ${FONT_MONO}`;
-    const headerW = ctx.measureText(headerText).width + (isPinnedOnly ? 14 : 0);
+    const freqW = ctx.measureText(headerText).width;
+    ctx.font = `700 8.5px ${FONT_MONO}`;
+    const pinW = isPinned ? ctx.measureText(pinBadge).width + 14 : 0;
+    const headerW = freqW + pinW;
 
     let maxLabelW = 0;
     let maxValW = 0;
@@ -665,26 +1038,19 @@ export class CartesianChart {
     const boxW = Math.ceil(Math.max(headerW, swatchGap + maxLabelW + 12 + maxValW) + padX * 2);
     const boxH = Math.ceil(padY * 2 + headerH + dividerGap + rows.length * rowH);
 
-    const { x: padLeft, y: padTop, w: plotW, h: plotH } = plotRect;
-    let bx = cx > padLeft + plotW / 2 ? cx - boxW - 12 : cx + 12;
-    bx = Math.max(padLeft + 6, Math.min(padLeft + plotW - boxW - 6, bx));
+    const placed = placeFloatingBox(cx, boxW, boxH, plotRect, avoidRects, {
+      margin: 6,
+      offset: 12,
+      preferredY: plotRect.y + 10,
+      gap: 6,
+    });
+    const bx = placed.x;
+    const by = placed.y;
 
-    let by = padTop + 10;
-    if (resBoxRect) {
-      const overlapsX = bx < resBoxRect.x + resBoxRect.w + 4 && bx + boxW + 4 > resBoxRect.x;
-      const overlapsY = by < resBoxRect.y + resBoxRect.h + 4 && by + boxH + 4 > resBoxRect.y;
-      if (overlapsX && overlapsY) {
-        const below = resBoxRect.y + resBoxRect.h + 8;
-        if (below + boxH <= padTop + plotH - 6) {
-          by = below;
-        }
-      }
-    }
-    by = Math.max(padTop + 6, Math.min(padTop + plotH - boxH - 6, by));
-
-    ctx.fillStyle = pal.tipBg;
-    ctx.strokeStyle = isPinnedOnly ? pal.tipPinBorder : pal.tipBorder;
-    ctx.lineWidth = 1;
+    ctx.fillStyle =
+      pal.name === 'daylight' ? 'rgba(255, 255, 255, 0.96)' : 'rgba(13, 17, 23, 0.95)';
+    ctx.strokeStyle = isPinned ? pal.tipPinBorder : pal.tipBorder;
+    ctx.lineWidth = isPinned ? 1.4 : 1;
     ctx.beginPath();
     ctx.roundRect(bx, by, boxW, boxH, 6);
     ctx.fill();
@@ -698,11 +1064,20 @@ export class CartesianChart {
     const headerY = by + padY + headerH / 2;
     ctx.fillText(headerText, bx + padX, headerY);
 
-    if (isPinnedOnly) {
+    if (isPinned) {
+      ctx.font = `700 8.5px ${FONT_MONO}`;
+      const badgeW = ctx.measureText(pinBadge).width + 8;
+      const badgeX = bx + boxW - padX - badgeW;
+      ctx.fillStyle = pal.pinHalo;
+      ctx.strokeStyle = pal.pin;
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(bx + boxW - padX - 3, headerY, 3.5, 0, Math.PI * 2);
-      ctx.fillStyle = pal.pin;
+      ctx.roundRect(badgeX, headerY - 6.5, badgeW, 13, 3);
       ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = pal.pin;
+      ctx.textAlign = 'center';
+      ctx.fillText(pinBadge, badgeX + badgeW / 2, headerY + 0.5);
     }
 
     // Separador sutil
@@ -735,6 +1110,7 @@ export class CartesianChart {
     }
 
     ctx.restore();
+    return placed;
   }
 
   _drawAmateurBands(ctx, padLeft, padTop, plotW, plotH, fStart, fStop, freqToX, pal) {
@@ -1223,22 +1599,45 @@ export class SmithChart {
       ctx.stroke();
     }
 
-    const displayIdx = this.activeIndex !== null ? this.activeIndex : this.pinnedIndex;
-    if (displayIdx !== null && displayIdx >= 0 && displayIdx < this.points.length) {
-      const cp = this.points[displayIdx];
+    const hasPin =
+      this.pinnedIndex !== null && this.pinnedIndex >= 0 && this.pinnedIndex < this.points.length;
+    const hasHover =
+      this.activeIndex !== null && this.activeIndex >= 0 && this.activeIndex < this.points.length;
+
+    // Layer 1: Pinned marker on Smith Chart (stays visible while hovering elsewhere)
+    if (hasPin) {
+      const pp = this.points[this.pinnedIndex];
+      const px = gToX(pp.s11.re);
+      const py = gToY(pp.s11.im);
+
+      ctx.beginPath();
+      ctx.arc(px, py, 8.5, 0, Math.PI * 2);
+      ctx.fillStyle = pal.pinHalo;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = pal.pin;
+      ctx.fill();
+      ctx.strokeStyle = pal.dotStroke;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    // Layer 2: Live hover cursor dot on Smith Chart
+    if (hasHover && (!hasPin || this.activeIndex !== this.pinnedIndex)) {
+      const cp = this.points[this.activeIndex];
       const mx = gToX(cp.s11.re);
       const my = gToY(cp.s11.im);
-      const isPinnedOnly = this.activeIndex === null && this.pinnedIndex !== null;
-      const ringColor = isPinnedOnly ? pal.pin : pal.cursor;
 
       ctx.beginPath();
       ctx.arc(mx, my, 8.5, 0, Math.PI * 2);
-      ctx.fillStyle = isPinnedOnly ? pal.pinHalo : pal.cursorHalo;
+      ctx.fillStyle = pal.cursorHalo;
       ctx.fill();
 
       ctx.beginPath();
       ctx.arc(mx, my, 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = ringColor;
+      ctx.fillStyle = pal.cursor;
       ctx.fill();
       ctx.strokeStyle = pal.dotStroke;
       ctx.lineWidth = 1.5;

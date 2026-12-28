@@ -9,6 +9,12 @@
  */
 
 import { getChartTheme } from './charts.js';
+import {
+  ChartZoomState,
+  BOX_ZOOM_DRAG_THRESHOLD_PX,
+  isBoxZoomDrag,
+  placeFloatingBox,
+} from './chart_zoom.js';
 import { formatDb } from './rf_math.js';
 import { t } from './i18n.js';
 
@@ -536,21 +542,37 @@ function niceStep(range, targetTicks) {
 }
 
 export class FilterChart {
-  constructor(canvas) {
+  constructor(canvas, { zoomState = null, onZoomChange = null } = {}) {
     this.canvas = canvas;
+    this.onZoomChange = onZoomChange;
     this.points = [];
     this.analysis = null;
     this.showS11 = true;
     this.freqRange = { startHz: 13e6, stopHz: 15.4e6 };
     this.hoverIndex = null;
     this.pinnedIndex = null;
+
+    this.zoom =
+      zoomState instanceof ChartZoomState
+        ? zoomState
+        : new ChartZoomState({ startHz: 13e6, stopHz: 15.4e6, autoY: true });
+    this.zoom.subscribe((z) => {
+      if (typeof this.onZoomChange === 'function') this.onZoomChange(z);
+      this.render();
+    });
+
+    this._drag = null;
+    this._suppressNextClick = false;
+    this._suppressContextUntil = 0;
+    this._lastPinBoxRect = null;
+    this._lastHoverBoxRect = null;
     this._plotRect = { x: 56, y: 36, w: 300, h: 200 };
 
     this._bindEvents();
     this._observeResize();
   }
 
-  setData(points, analysis, freqRange = null) {
+  setData(points, analysis, freqRange = null, { preserveZoom = true } = {}) {
     this.points = points || [];
     this.analysis = analysis || null;
     if (freqRange) {
@@ -561,10 +583,46 @@ export class FilterChart {
         stopHz: this.points[this.points.length - 1].freqHz,
       };
     }
+
+    const fullStart =
+      this.points.length >= 2 ? this.points[0].freqHz : this.freqRange.startHz;
+    const fullStop =
+      this.points.length >= 2
+        ? this.points[this.points.length - 1].freqHz
+        : this.freqRange.stopHz;
+    if (Number.isFinite(fullStart) && Number.isFinite(fullStop) && fullStop > fullStart) {
+      this.zoom.setBounds(fullStart, fullStop, { preserveZoom });
+    }
+
     if (this.pinnedIndex !== null && this.pinnedIndex >= this.points.length) {
       this.pinnedIndex = null;
     }
     this.render();
+  }
+
+  resetZoom() {
+    this._drag = null;
+    const changed = this.zoom.reset();
+    if (!changed) this.render();
+    return changed;
+  }
+
+  isZoomed() {
+    return this.zoom.zoomed;
+  }
+
+  _getVisibleFreqRange() {
+    const fullStart =
+      this.points.length >= 2 ? this.points[0].freqHz : this.freqRange.startHz;
+    const fullStop =
+      this.points.length >= 2
+        ? this.points[this.points.length - 1].freqHz
+        : this.freqRange.stopHz;
+    const zr = this.zoom.getRange();
+    if (zr.zoomed && zr.stopHz > zr.startHz) {
+      return { fStart: zr.startHz, fStop: zr.stopHz, fullStart, fullStop, zoomed: true };
+    }
+    return { fStart: fullStart, fStop: fullStop, fullStart, fullStop, zoomed: false };
   }
 
   setShowS11(show) {
@@ -582,8 +640,139 @@ export class FilterChart {
   }
 
   _bindEvents() {
+    const getLocalPos = (e) => {
+      const rect = this.canvas.getBoundingClientRect();
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    };
+
+    const clampPlotX = (x) => {
+      const p = this._plotRect;
+      return Math.min(p.x + p.w, Math.max(p.x, x));
+    };
+
+    const finishDrag = () => {
+      const drag = this._drag;
+      if (!drag) return;
+      this._drag = null;
+      this.canvas.style.cursor = 'crosshair';
+
+      const p = this._plotRect;
+      if (drag.kind === 'box' && drag.moved && p.w > 0) {
+        this._suppressNextClick = true;
+        const xA = clampPlotX(drag.startX);
+        const xB = clampPlotX(drag.currX);
+        const fracA = (xA - p.x) / p.w;
+        const fracB = (xB - p.x) / p.w;
+        this.zoom.zoomToBox(fracA, fracB);
+      } else if (drag.kind === 'pan' && drag.moved) {
+        this._suppressNextClick = true;
+        if (drag.button === 2) {
+          this._suppressContextUntil = Date.now() + 300;
+        }
+        this.render();
+      }
+    };
+
+    this.canvas.addEventListener('mousedown', (e) => {
+      // Fresh mouse press never inherits a stale click suppression from an earlier off-canvas drag
+      this._suppressNextClick = false;
+
+      const { x, y } = getLocalPos(e);
+      const p = this._plotRect;
+      if (x < p.x - 6 || x > p.x + p.w + 6 || y < p.y || y > p.y + p.h) return;
+
+      const { fStart, fStop, fullStart, fullStop, zoomed } = this._getVisibleFreqRange();
+      if (!Number.isFinite(fullStart) || !Number.isFinite(fullStop) || fullStop <= fullStart) {
+        return;
+      }
+
+      const isPanGesture = e.button === 2 || e.button === 1 || (e.button === 0 && e.shiftKey);
+      if (isPanGesture) {
+        if (!zoomed) return;
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        this._drag = {
+          kind: 'pan',
+          button: e.button,
+          startX: x,
+          currX: x,
+          moved: false,
+          panStartHz: fStart,
+          panStopHz: fStop,
+          startSpanHz: fStop - fStart,
+        };
+        this.canvas.style.cursor = 'grabbing';
+        this.hoverIndex = null;
+        return;
+      }
+
+      if (e.button === 0) {
+        this._drag = {
+          kind: 'box',
+          button: 0,
+          startX: clampPlotX(x),
+          currX: clampPlotX(x),
+          moved: false,
+        };
+      }
+    });
+
+    const onWindowMouseMove = (e) => {
+      const drag = this._drag;
+      if (!drag) return;
+      const { x } = getLocalPos(e);
+      const p = this._plotRect;
+
+      if (drag.kind === 'box') {
+        const clampedX = clampPlotX(x);
+        if (!drag.moved && isBoxZoomDrag(drag.startX, clampedX, BOX_ZOOM_DRAG_THRESHOLD_PX)) {
+          drag.moved = true;
+          this.canvas.style.cursor = 'col-resize';
+          this.hoverIndex = null;
+        }
+        if (drag.moved) {
+          drag.currX = clampedX;
+          this.render();
+        }
+      } else if (drag.kind === 'pan' && p.w > 0) {
+        const dx = x - drag.startX;
+        if (!drag.moved && Math.abs(dx) > 2) {
+          drag.moved = true;
+        }
+        if (drag.moved) {
+          drag.currX = x;
+          const shiftHz = -(dx / p.w) * drag.startSpanHz;
+          const span = drag.startSpanHz;
+          let nextStart = drag.panStartHz + shiftHz;
+          let nextStop = nextStart + span;
+          if (nextStart < this.zoom.fullStartHz) {
+            nextStart = this.zoom.fullStartHz;
+            nextStop = Math.min(this.zoom.fullStopHz, nextStart + span);
+          } else if (nextStop > this.zoom.fullStopHz) {
+            nextStop = this.zoom.fullStopHz;
+            nextStart = Math.max(this.zoom.fullStartHz, nextStop - span);
+          }
+          this.zoom._applyRange(nextStart, nextStop);
+        }
+      }
+    };
+
+    const onWindowMouseUp = () => {
+      if (this._drag) finishDrag();
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('mousemove', onWindowMouseMove);
+      window.addEventListener('mouseup', onWindowMouseUp);
+    }
+
     this.canvas.addEventListener('mousemove', (e) => {
-      if (this.points.length === 0 || this.pinnedIndex !== null) return;
+      if (this._drag && this._drag.moved) return;
+      if (e.shiftKey && this.zoom.zoomed) {
+        this.canvas.style.cursor = 'grab';
+      } else {
+        this.canvas.style.cursor = 'crosshair';
+      }
+      if (this.points.length === 0) return;
       const idx = this._clientXToIndex(e.clientX);
       if (idx !== this.hoverIndex) {
         this.hoverIndex = idx;
@@ -592,28 +781,76 @@ export class FilterChart {
     });
 
     this.canvas.addEventListener('mouseleave', () => {
+      if (this._drag && this._drag.moved) return;
+      this.canvas.style.cursor = 'crosshair';
       if (this.hoverIndex !== null) {
         this.hoverIndex = null;
-        if (this.pinnedIndex === null) this.render();
+        this.render();
       }
     });
 
     this.canvas.addEventListener('click', (e) => {
+      if (this._suppressNextClick) {
+        this._suppressNextClick = false;
+        return;
+      }
       if (this.points.length === 0) return;
       const idx = this._clientXToIndex(e.clientX);
       if (idx === null || (this.pinnedIndex !== null && Math.abs(idx - this.pinnedIndex) <= 1)) {
         this.pinnedIndex = null;
       } else {
         this.pinnedIndex = idx;
-        this.hoverIndex = null;
       }
       this.render();
     });
 
-    this.canvas.addEventListener('dblclick', () => {
+    this.canvas.addEventListener('contextmenu', (e) => {
+      if (Date.now() < this._suppressContextUntil || this.zoom.zoomed) {
+        e.preventDefault();
+      }
+    });
+
+    this.canvas.addEventListener('dblclick', (e) => {
+      if (this.zoom.zoomed) {
+        e.preventDefault();
+        this.resetZoom();
+        return;
+      }
       this.pinnedIndex = null;
       this.render();
     });
+
+    this.canvas.addEventListener(
+      'wheel',
+      (e) => {
+        // Always prevent page scrolling while pointer is over the RF canvas
+        e.preventDefault();
+        const rect = this.canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const p = this._plotRect;
+        if (x < p.x - 10 || x > p.x + p.w + 10) return;
+
+        const { fullStart, fullStop } = this._getVisibleFreqRange();
+        if (!Number.isFinite(fullStart) || !Number.isFinite(fullStop) || fullStop <= fullStart) {
+          return;
+        }
+        if (this.zoom.fullStopHz <= this.zoom.fullStartHz) {
+          this.zoom.setBounds(fullStart, fullStop, { preserveZoom: false });
+        }
+
+        const frac = clamp((x - p.x) / Math.max(1, p.w), 0, 1);
+        const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+        if (delta === 0) return;
+
+        if (e.shiftKey) {
+          this.zoom.panByFraction((delta > 0 ? 1 : -1) * 0.15);
+        } else {
+          const factor = delta < 0 ? 0.8 : 1.25;
+          this.zoom.zoomAtFraction(frac, factor);
+        }
+      },
+      { passive: false }
+    );
   }
 
   _observeResize() {
@@ -645,8 +882,7 @@ export class FilterChart {
       return null;
     }
     const frac = clamp((x - p.x) / Math.max(1, p.w), 0, 1);
-    const fStart = this.points[0].freqHz;
-    const fStop = this.points[this.points.length - 1].freqHz;
+    const { fStart, fStop } = this._getVisibleFreqRange();
     const targetHz = fStart + frac * (fStop - fStart);
 
     let lo = 0;
@@ -679,25 +915,36 @@ export class FilterChart {
     const plotH = Math.max(40, height - padTop - padBottom);
     this._plotRect = { x: padLeft, y: padTop, w: plotW, h: plotH };
 
-    const fStart = this.points.length >= 2 ? this.points[0].freqHz : this.freqRange.startHz;
-    const fStop =
-      this.points.length >= 2
-        ? this.points[this.points.length - 1].freqHz
-        : this.freqRange.stopHz;
+    const { fStart, fStop, zoomed } = this._getVisibleFreqRange();
     const fSpan = Math.max(1, fStop - fStart);
 
     let dbTop = 5;
     let dbBottom = -80;
     if (this.analysis) {
-      if (this.analysis.peakDb > 4.5) dbTop = 10;
-      let minVal = this.analysis.minDb;
-      if (this.showS11) {
-        for (const v of this.analysis.s11Db) {
-          if (v !== null && v < minVal) minVal = v;
+      let maxVal = -Infinity;
+      let minVal = Infinity;
+      let visCount = 0;
+      const freqs = this.analysis.freqsHz;
+      for (let i = 0; i < freqs.length; i++) {
+        if (zoomed && this.zoom.autoY && (freqs[i] < fStart || freqs[i] > fStop)) continue;
+        const v21 = this.analysis.s21Db[i];
+        if (v21 > maxVal) maxVal = v21;
+        if (v21 < minVal) minVal = v21;
+        if (this.showS11 && this.analysis.s11Db[i] !== null) {
+          const v11 = this.analysis.s11Db[i];
+          if (v11 > maxVal) maxVal = v11;
+          if (v11 < minVal) minVal = v11;
         }
+        visCount++;
       }
+      if (visCount < 2) {
+        maxVal = this.analysis.peakDb;
+        minVal = this.analysis.minDb;
+      }
+      if (maxVal > 4.5) dbTop = 10;
       if (minVal < -75) dbBottom = -100;
       else if (minVal < -55) dbBottom = -80;
+      else if (zoomed && minVal > -35) dbBottom = -40;
       else dbBottom = -60;
     }
 
@@ -727,6 +974,28 @@ export class FilterChart {
 
     // Leyenda superior
     this._drawLegend(ctx, padLeft, 18, pal);
+
+    if (zoomed) {
+      const zTxt = `ZOOM ${(fStart / 1e6).toFixed(2)}–${(fStop / 1e6).toFixed(2)} MHz`;
+      ctx.save();
+      ctx.font = `700 10px ${FONT_MONO}`;
+      const zw = ctx.measureText(zTxt).width + 12;
+      // Leave room on top-right for the compact Reset Zoom overlay pill
+      const zx = Math.max(padLeft + 130, padLeft + plotW - zw - 118);
+      const zy = 9;
+      ctx.fillStyle = pal.zoomBadgeBg;
+      ctx.strokeStyle = pal.zoomBadgeBorder;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(zx, zy, zw, 18, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = pal.zoomBadgeText;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(zTxt, zx + zw / 2, zy + 9.5);
+      ctx.restore();
+    }
 
     if (!this.analysis || this.points.length < 2) {
       ctx.fillStyle = pal.textMuted;
@@ -786,40 +1055,155 @@ export class FilterChart {
     }
     this._drawCutoffPills(ctx, padLeft, padTop, plotW, plotH, freqToX, pal);
 
-    // 6) Cursor + cuadro flotante opaco (siempre arriba del todo; pin bloqueado ignora mousemove)
-    const isPinned =
+    // 6) Pinned marker + live hover tracking crosshair rendered independently in parallel
+    const isDragging = Boolean(this._drag && this._drag.moved);
+    const hasPin =
       this.pinnedIndex !== null && this.pinnedIndex >= 0 && this.pinnedIndex < this.points.length;
-    const displayIdx = isPinned ? this.pinnedIndex : this.hoverIndex;
-    if (displayIdx !== null && displayIdx >= 0 && displayIdx < this.points.length) {
-      const fHz = this.analysis.freqsHz[displayIdx];
-      const db21 = this.analysis.s21Db[displayIdx];
-      const db11 = this.analysis.s11Db[displayIdx];
-      const cx = freqToX(fHz);
+    const hasHover =
+      !isDragging &&
+      this.hoverIndex !== null &&
+      this.hoverIndex >= 0 &&
+      this.hoverIndex < this.points.length;
 
-      ctx.save();
-      ctx.strokeStyle = isPinned ? pal.pinLine : pal.cursorLine;
-      ctx.setLineDash([4, 3]);
-      ctx.lineWidth = isPinned ? 1.3 : 1;
-      ctx.beginPath();
-      ctx.moveTo(cx, padTop);
-      ctx.lineTo(cx, padTop + plotH);
-      ctx.stroke();
-      ctx.restore();
-
+    const drawFilterDots = (x, db21Val, db11Val, pinnedStyle = false) => {
       const drawDot = (y, color) => {
+        if (pinnedStyle) {
+          ctx.beginPath();
+          ctx.arc(x, y, 7, 0, Math.PI * 2);
+          ctx.fillStyle = pal.pinHalo;
+          ctx.fill();
+        }
         ctx.beginPath();
-        ctx.arc(cx, y, 4.5, 0, Math.PI * 2);
+        ctx.arc(x, y, 4.5, 0, Math.PI * 2);
         ctx.fillStyle = color;
         ctx.fill();
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = pal.dotStroke;
+        ctx.lineWidth = pinnedStyle ? 1.8 : 1.5;
+        ctx.strokeStyle = pinnedStyle ? pal.pin : pal.dotStroke;
         ctx.stroke();
       };
+      if (this.showS11 && db11Val !== null) drawDot(dbToY(db11Val), pal.s11);
+      drawDot(dbToY(db21Val), pal.s21);
+    };
 
-      if (this.showS11 && db11 !== null) drawDot(dbToY(db11), pal.s11);
-      drawDot(dbToY(db21), pal.s21);
+    this._lastPinBoxRect = null;
+    this._lastHoverBoxRect = null;
 
-      this._drawFloatingReadout(ctx, fHz, db21, db11, cx, isPinned, pal);
+    const extractPhaseDeg = (idx) => {
+      const pt = this.points[idx];
+      if (pt && pt.s21 && Number.isFinite(pt.s21.phaseDeg)) return pt.s21.phaseDeg;
+      if (pt && Number.isFinite(pt.s21Re) && Number.isFinite(pt.s21Im)) {
+        return (Math.atan2(pt.s21Im, pt.s21Re) * 180) / Math.PI;
+      }
+      return null;
+    };
+
+    // Layer 1: Pinned marker — ALWAYS draws its full readout box (PIN badge, Freq, S21, S11, Phase)
+    let pinBoxRect = null;
+    if (hasPin) {
+      const pfHz = this.analysis.freqsHz[this.pinnedIndex];
+      const pdb21 = this.analysis.s21Db[this.pinnedIndex];
+      const pdb11 = this.analysis.s11Db[this.pinnedIndex];
+      const pPhase = extractPhaseDeg(this.pinnedIndex);
+      const px = freqToX(pfHz);
+
+      if (px >= padLeft && px <= padLeft + plotW) {
+        ctx.save();
+        ctx.strokeStyle = pal.pinLine;
+        ctx.setLineDash([4, 3]);
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(px, padTop);
+        ctx.lineTo(px, padTop + plotH);
+        ctx.stroke();
+        ctx.restore();
+
+        drawFilterDots(px, pdb21, pdb11, true);
+
+        if (!isDragging) {
+          pinBoxRect = this._drawFloatingReadout(
+            ctx,
+            pfHz,
+            pdb21,
+            pdb11,
+            pPhase,
+            px,
+            true,
+            [],
+            pal
+          );
+          this._lastPinBoxRect = pinBoxRect;
+        }
+      }
+    }
+
+    // Layer 2: Live hover crosshair + full dynamic floating readout (auto-avoids PIN box)
+    if (hasHover && (!hasPin || this.hoverIndex !== this.pinnedIndex)) {
+      const fHz = this.analysis.freqsHz[this.hoverIndex];
+      const db21 = this.analysis.s21Db[this.hoverIndex];
+      const db11 = this.analysis.s11Db[this.hoverIndex];
+      const hPhase = extractPhaseDeg(this.hoverIndex);
+      const cx = freqToX(fHz);
+
+      if (cx >= padLeft && cx <= padLeft + plotW) {
+        ctx.save();
+        ctx.strokeStyle = pal.cursorLine;
+        ctx.setLineDash([4, 3]);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(cx, padTop);
+        ctx.lineTo(cx, padTop + plotH);
+        ctx.stroke();
+        ctx.restore();
+
+        drawFilterDots(cx, db21, db11, false);
+        const hoverAvoid = pinBoxRect ? [pinBoxRect] : [];
+        this._lastHoverBoxRect = this._drawFloatingReadout(
+          ctx,
+          fHz,
+          db21,
+          db11,
+          hPhase,
+          cx,
+          false,
+          hoverAvoid,
+          pal
+        );
+      }
+    }
+
+    // 7) Box Zoom semi-transparent selection overlay
+    if (this._drag && this._drag.kind === 'box' && this._drag.moved) {
+      const x1 = Math.min(this._drag.startX, this._drag.currX);
+      const x2 = Math.max(this._drag.startX, this._drag.currX);
+      const bw = Math.max(1, x2 - x1);
+      ctx.save();
+      ctx.fillStyle = pal.zoomBoxFill;
+      ctx.fillRect(x1, padTop, bw, plotH);
+      ctx.strokeStyle = pal.zoomBoxBorder;
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(x1 + 0.5, padTop + 0.5, bw - 1, plotH - 1);
+
+      const f1 = fStart + ((x1 - padLeft) / plotW) * fSpan;
+      const f2 = fStart + ((x2 - padLeft) / plotW) * fSpan;
+      const lbl = `${(f1 / 1e6).toFixed(3)} – ${(f2 / 1e6).toFixed(3)} MHz`;
+      ctx.setLineDash([]);
+      ctx.font = `700 10.5px ${FONT_MONO}`;
+      const lw = ctx.measureText(lbl).width + 12;
+      const lx = clamp((x1 + x2) / 2 - lw / 2, padLeft + 4, padLeft + plotW - lw - 4);
+      const ly = padTop + 8;
+      ctx.fillStyle = pal.tipBg;
+      ctx.strokeStyle = pal.zoomBoxBorder;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(lx, ly, lw, 20, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = pal.tipHeader;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(lbl, lx + lw / 2, ly + 10.5);
+      ctx.restore();
     }
 
     ctx.restore();
@@ -1120,12 +1504,20 @@ export class FilterChart {
     }
   }
 
-  _drawFloatingReadout(ctx, freqHz, db21, db11, cx, isPinned, pal) {
+  _drawFloatingReadout(ctx, freqHz, db21, db11, phaseDeg, cx, isPinned, avoidRects, pal) {
     const headerText = `${(freqHz / 1e6).toFixed(3)} MHz`;
-    const pinBadge = isPinned ? 'PINNED' : '';
+    const pinBadge = isPinned ? 'PIN' : '';
     const rows = [{ label: 'S21', value: formatDb(db21), color: pal.s21 }];
     if (db11 !== null) {
       rows.push({ label: 'S11', value: formatDb(db11), color: pal.s11 });
+    }
+    if (phaseDeg !== null && Number.isFinite(phaseDeg)) {
+      const sign = phaseDeg < 0 ? '−' : '+';
+      rows.push({
+        label: 'Phase',
+        value: `${sign}${Math.abs(phaseDeg).toFixed(1)}°`,
+        color: pal.textPrimary,
+      });
     }
 
     const padX = 9;
@@ -1154,14 +1546,18 @@ export class FilterChart {
     const boxW = Math.ceil(Math.max(headerW, swatchGap + maxLabelW + 12 + maxValW) + padX * 2);
     const boxH = Math.ceil(padY * 2 + headerH + dividerGap + rows.length * rowH);
 
-    const { x: padLeft, y: padTop, w: plotW, h: plotH } = this._plotRect;
-    let bx = cx > padLeft + plotW / 2 ? cx - boxW - 12 : cx + 12;
-    bx = clamp(bx, padLeft + 6, padLeft + plotW - boxW - 6);
-    const by = clamp(padTop + 52, padTop + 6, padTop + plotH - boxH - 6);
+    const placed = placeFloatingBox(cx, boxW, boxH, this._plotRect, avoidRects, {
+      margin: 6,
+      offset: 12,
+      preferredY: this._plotRect.y + 52,
+      gap: 6,
+    });
+    const bx = placed.x;
+    const by = placed.y;
 
     ctx.fillStyle = this._opaquePillBg(pal);
     ctx.strokeStyle = isPinned ? pal.tipPinBorder : pal.tipBorder;
-    ctx.lineWidth = isPinned ? 1.3 : 1;
+    ctx.lineWidth = isPinned ? 1.4 : 1;
     ctx.beginPath();
     ctx.roundRect(bx, by, boxW, boxH, 6);
     ctx.fill();
@@ -1218,5 +1614,6 @@ export class FilterChart {
     }
 
     ctx.restore();
+    return placed;
   }
 }

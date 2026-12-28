@@ -133,6 +133,17 @@ const dictionaries = {
     'dfu.step1Title': '1. Enter DFU Bootloader Mode',
     'dfu.step1Text':
       'Turn off the SAA-2, hold the button closest to the power switch, and power it ON. The screen will stay blank/white when DFU mode is active.',
+    'dfu.releasesLink': 'Download official firmware (.bin) from GitHub Releases ↗',
+    'dfu.screenTitle': '2. Target Screen Size (Required)',
+    'dfu.screenAria': 'Target hardware screen size',
+    'dfu.screen28': '2.8 in (NanoVNA-SAA2)',
+    'dfu.screen40': '4.0 in (Zeenko SAA-2N)',
+    'dfu.screenRequiredHint': 'Select your hardware screen size (2.8" or 4.0") before flashing.',
+    'dfu.mismatchExpected40':
+      'Warning: You selected 4.0 in (Zeenko SAA-2N), but "{name}" does not contain "saa2n" or "4.0" in its filename. Flashing the wrong screen binary will leave the display blank.',
+    'dfu.mismatchUnexpected40':
+      'Warning: You selected 2.8 in (NanoVNA-SAA2), but "{name}" looks like a 4.0" SAA-2N image. Flashing the wrong screen binary will leave the display blank.',
+    'dfu.mismatchConfirm': 'I verified this .bin matches my hardware screen and want to proceed',
     'dfu.connectBtn': 'Connect DFU Port',
     'dfu.statusIdle': 'Not connected',
     'dfu.statusProbing': 'Probing...',
@@ -407,7 +418,7 @@ const dictionaries = {
     'help.openTitle': 'Quick Guide',
     'help.openAria': 'Open Quick Guide',
     'help.title': 'Quick Guide',
-    'help.subtitle': 'NanoVNA-SAA2 (2.8") / SAA-2N (4.0") · SAA2-DipStick Web VNA',
+    'help.subtitle': 'NanoVNA-SAA2 (2.8") / SAA-2N (4.0") · Web VNA v1.2.1',
     'help.closeAria': 'Close Quick Guide',
     'help.quickStartTitle': 'Quick Start (4 Steps)',
     'help.step1': 'Try without hardware using Demo Mode (top bar) to explore all 6 tabs with simulated RF devices.',
@@ -426,9 +437,12 @@ const dictionaries = {
     'help.scEsc': 'Unpin marker / close dialog',
     'help.scArrows': 'Step pinned marker (Shift: ×10)',
     'help.scEnter': 'Run scan from Start / Stop',
-    'help.scWheel': 'Zoom span (Shift: pan)',
+    'help.scWheel': 'Drag box or wheel to zoom (Shift: pan)',
     'help.scSpace': 'Start / stop live sweep',
     'help.manualLink': 'Open Full User Manual (EN) ↗',
+
+    'zoom.reset': 'Reset Zoom',
+    'zoom.resetTitle': 'Restore full frequency range (or double-click chart)',
   },
 
   es: {
@@ -553,6 +567,17 @@ const dictionaries = {
     'dfu.step1Title': '1. Entrar en modo Bootloader DFU',
     'dfu.step1Text':
       'Apaga el SAA-2, mantén presionado el botón más cercano al interruptor de encendido y enciéndelo. La pantalla quedará en blanco cuando el modo DFU esté activo.',
+    'dfu.releasesLink': 'Descargar firmware oficial (.bin) en GitHub Releases ↗',
+    'dfu.screenTitle': '2. Tamaño de pantalla (Obligatorio)',
+    'dfu.screenAria': 'Tamaño de pantalla del equipo',
+    'dfu.screen28': '2.8 in (NanoVNA-SAA2)',
+    'dfu.screen40': '4.0 in (Zeenko SAA-2N)',
+    'dfu.screenRequiredHint': 'Selecciona el tamaño de pantalla de tu equipo (2.8" o 4.0") antes de flashear.',
+    'dfu.mismatchExpected40':
+      'Advertencia: Seleccionaste 4.0 in (Zeenko SAA-2N), pero "{name}" no incluye "saa2n" ni "4.0" en el nombre. Flashear el binario de otra pantalla dejará la pantalla en blanco.',
+    'dfu.mismatchUnexpected40':
+      'Advertencia: Seleccionaste 2.8 in (NanoVNA-SAA2), pero "{name}" parece un binario para SAA-2N de 4.0". Flashear el binario de otra pantalla dejará la pantalla en blanco.',
+    'dfu.mismatchConfirm': 'Confirmé que este archivo .bin corresponde a mi pantalla y deseo continuar',
     'dfu.connectBtn': 'Conectar puerto DFU',
     'dfu.statusIdle': 'Sin conexión',
     'dfu.statusProbing': 'Verificando...',
@@ -827,7 +852,7 @@ const dictionaries = {
     'help.openTitle': 'Guía Rápida',
     'help.openAria': 'Abrir Guía Rápida',
     'help.title': 'Guía Rápida',
-    'help.subtitle': 'NanoVNA-SAA2 (2,8") / SAA-2N (4,0") · SAA2-DipStick Web VNA',
+    'help.subtitle': 'NanoVNA-SAA2 (2,8") / SAA-2N (4,0") · Web VNA v1.2.1',
     'help.closeAria': 'Cerrar Guía Rápida',
     'help.quickStartTitle': 'Inicio Rápido (4 Pasos)',
     'help.step1': 'Prueba sin equipo activando Demo (barra superior) para explorar las 6 pestañas con dispositivos RF simulados.',
@@ -846,9 +871,12 @@ const dictionaries = {
     'help.scEsc': 'Soltar marcador / cerrar ventana',
     'help.scArrows': 'Mover marcador fijado (Shift: ×10)',
     'help.scEnter': 'Barrer desde Start / Stop',
-    'help.scWheel': 'Zoom de span (Shift: desplazar)',
+    'help.scWheel': 'Arrastrar recuadro o rueda: zoom (Shift: pan)',
     'help.scSpace': 'Iniciar / detener barrido en vivo',
     'help.manualLink': 'Abrir Manual Completo (ES) ↗',
+
+    'zoom.reset': 'Restaurar Zoom',
+    'zoom.resetTitle': 'Restaurar rango completo de frecuencia (o doble clic en la gráfica)',
   },
 };
 

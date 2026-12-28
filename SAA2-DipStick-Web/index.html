@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0b1017" />
   <meta name="description" content="Local WebSerial interface for SAA2-DipStick vector network analyzer (S11/S21, VSWR, Smith Chart)." />
-  <title>SAA2-DipStick — Web VNA</title>
+  <title>SAA2-DipStick — Web VNA v1.2.1</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="stylesheet" href="./css/style.css" />
@@ -17,7 +17,7 @@
       <img src="./icon.svg" alt="" class="brand-icon" width="26" height="26" />
       <div class="brand-text">
         <span class="brand-title">SAA2-DipStick</span>
-        <span class="brand-sub">Web VNA · Calibrated Stream</span>
+        <span class="brand-sub">Web VNA v1.2.1 · Calibrated Stream</span>
       </div>
     </div>
 
@@ -429,6 +429,9 @@
             <option value="2" selected>ITU R2</option>
             <option value="3">ITU R3</option>
           </select>
+          <button id="btn-vna-reset-zoom" class="btn-tool btn-zoom-reset mono hidden" type="button" title="Restore full frequency range (or double-click chart)" data-i18n="zoom.reset" data-i18n-title="zoom.resetTitle">
+            Reset Zoom
+          </button>
         </div>
       </div>
 
@@ -681,6 +684,9 @@
       </div>
 
       <div class="chart-panel filter-chart-panel">
+        <button id="btn-filter-reset-zoom" class="btn-tool btn-zoom-reset chart-zoom-pill mono hidden" type="button" title="Restore full frequency range (or double-click chart)" data-i18n="zoom.reset" data-i18n-title="zoom.resetTitle">
+          Reset Zoom
+        </button>
         <div class="canvas-wrap">
           <canvas id="canvas-filter" aria-label="Filter S21 / S11 Transmission Chart" data-i18n-aria="filter.chartAria"></canvas>
         </div>
@@ -1112,15 +1118,41 @@
       </div>
 
       <div class="modal-body">
-        <!-- Step 1: DFU Instructions -->
+        <!-- Step 1: DFU Instructions + Releases link -->
         <div class="dfu-section dfu-instructions">
           <strong class="dfu-step-title" data-i18n="dfu.step1Title">1. Enter DFU Bootloader Mode</strong>
           <p class="dfu-hint" data-i18n="dfu.step1Text">
             Turn off the SAA-2, hold the button closest to the power switch, and power it ON. The screen will stay blank/white when DFU mode is active.
           </p>
+          <a
+            id="link-dfu-releases"
+            class="dfu-releases-link mono"
+            href="https://github.com/Juanvelo/SAA2-DipStick/releases"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-i18n="dfu.releasesLink"
+          >
+            Download official firmware (.bin) from GitHub Releases ↗
+          </a>
         </div>
 
-        <!-- Step 2: Connect DFU Port -->
+        <!-- Step 2: Mandatory Target Screen Size Guard -->
+        <div class="dfu-section dfu-screen-section">
+          <span class="dfu-step-title" data-i18n="dfu.screenTitle">2. Target Screen Size (Required)</span>
+          <div class="dfu-screen-selector" role="radiogroup" aria-label="Target hardware screen size" data-i18n-aria="dfu.screenAria">
+            <button id="btn-dfu-screen-28" class="dfu-screen-btn mono" type="button" role="radio" aria-checked="false" data-screen="saa2_28" data-i18n="dfu.screen28">
+              2.8 in (NanoVNA-SAA2)
+            </button>
+            <button id="btn-dfu-screen-40" class="dfu-screen-btn mono" type="button" role="radio" aria-checked="false" data-screen="saa2n_40" data-i18n="dfu.screen40">
+              4.0 in (Zeenko SAA-2N)
+            </button>
+          </div>
+          <p id="dfu-screen-hint" class="dfu-meta" data-i18n="dfu.screenRequiredHint">
+            Select your hardware screen size (2.8" or 4.0") before flashing.
+          </p>
+        </div>
+
+        <!-- Step 3: Connect DFU Port -->
         <div class="dfu-section">
           <div class="dfu-row">
             <button id="btn-dfu-connect" class="btn btn-secondary btn-compact" type="button" data-i18n="dfu.connectBtn">
@@ -1133,7 +1165,7 @@
           <p id="dfu-device-info" class="dfu-meta mono hidden"></p>
         </div>
 
-        <!-- Step 3: Firmware .bin Selector (Drag & Drop) -->
+        <!-- Step 4: Firmware .bin Selector (Drag & Drop) + Mismatch Guard -->
         <div class="dfu-section">
           <div id="dfu-dropzone" class="dfu-dropzone" tabindex="0" role="button" aria-label="Select firmware .bin file" data-i18n-aria="dfu.dropAria">
             <input id="dfu-file-input" type="file" accept=".bin" class="hidden" />
@@ -1152,6 +1184,14 @@
               <div><span class="dfu-k">SP:</span> <span id="dfu-file-sp">—</span></div>
               <div><span class="dfu-k">Reset:</span> <span id="dfu-file-reset">—</span></div>
             </div>
+          </div>
+
+          <div id="dfu-hw-warning" class="dfu-hw-warning hidden" role="alert">
+            <p id="dfu-hw-warning-text" class="dfu-hw-warning-text"></p>
+            <label class="dfu-hw-confirm-row">
+              <input id="dfu-hw-confirm" type="checkbox" />
+              <span data-i18n="dfu.mismatchConfirm">I verified this .bin matches my hardware screen and want to proceed</span>
+            </label>
           </div>
         </div>
 

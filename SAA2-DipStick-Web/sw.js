@@ -1,6 +1,6 @@
 /* sw.js — Service Worker offline-first para PWA en localhost y GitHub Pages */
 
-const CACHE_NAME = 'saa2-dipstick-web-v17';
+const CACHE_NAME = 'saa2-dipstick-web-v18';
 const ASSETS = [
   './',
   './index.html',
@@ -12,6 +12,7 @@ const ASSETS = [
   './js/cal_solt.js',
   './js/export_touchstone.js',
   './js/capture.js',
+  './js/chart_zoom.js',
   './js/flasher_v2.js',
   './js/demo_sim.js',
   './js/mode_tune.js',

@@ -3226,3 +3226,157 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==================== Interactive Chart Zoom & DFU Screen Guard (v1.2.1) ==================== */
+
+.btn-zoom-reset {
+  border-color: rgba(56, 189, 248, 0.72);
+  background: rgba(14, 165, 233, 0.16);
+  color: #bae6fd;
+  font-weight: 700;
+}
+
+.btn-zoom-reset:hover {
+  border-color: #38bdf8;
+  background: rgba(14, 165, 233, 0.28);
+  color: #f0f9ff;
+}
+
+:root[data-theme="daylight"] .btn-zoom-reset {
+  border-color: #0284c7;
+  background: rgba(2, 132, 199, 0.12);
+  color: #0369a1;
+}
+
+:root[data-theme="daylight"] .btn-zoom-reset:hover {
+  background: rgba(2, 132, 199, 0.22);
+  color: #0c4a6e;
+}
+
+.filter-chart-panel {
+  position: relative;
+}
+
+.chart-zoom-pill {
+  position: absolute;
+  top: 7px;
+  right: 16px;
+  z-index: 6;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+.dfu-releases-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #7dd3fc;
+  text-decoration: none;
+}
+
+.dfu-releases-link:hover {
+  text-decoration: underline;
+  color: #bae6fd;
+}
+
+:root[data-theme="daylight"] .dfu-releases-link {
+  color: #0369a1;
+}
+
+:root[data-theme="daylight"] .dfu-releases-link:hover {
+  color: #0c4a6e;
+}
+
+.dfu-screen-section {
+  gap: 6px;
+}
+
+.dfu-screen-selector {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.dfu-screen-btn {
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.dfu-screen-btn:hover:not(:disabled) {
+  border-color: var(--accent-primary);
+  color: var(--text-primary);
+}
+
+.dfu-screen-btn.active {
+  border-color: rgba(56, 189, 248, 0.85);
+  background: rgba(14, 165, 233, 0.2);
+  color: #e0f2fe;
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
+}
+
+.dfu-screen-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+:root[data-theme="daylight"] .dfu-screen-btn.active {
+  border-color: #0284c7;
+  background: rgba(2, 132, 199, 0.14);
+  color: #0c4a6e;
+}
+
+.dfu-hw-warning {
+  padding: 10px 12px;
+  border-radius: 7px;
+  background: rgba(239, 68, 68, 0.13);
+  border: 1px solid rgba(239, 68, 68, 0.72);
+  color: #fecaca;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dfu-hw-warning-text {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.dfu-hw-confirm-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  color: #fef2f2;
+  cursor: pointer;
+  user-select: none;
+}
+
+.dfu-hw-confirm-row input {
+  margin-top: 2px;
+  accent-color: #ef4444;
+  flex-shrink: 0;
+}
+
+:root[data-theme="daylight"] .dfu-hw-warning {
+  background: rgba(220, 38, 38, 0.1);
+  border-color: #dc2626;
+  color: #7f1d1d;
+}
+
+:root[data-theme="daylight"] .dfu-hw-confirm-row {
+  color: #7f1d1d;
+}

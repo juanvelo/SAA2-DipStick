@@ -1,5 +1,22 @@
 [English](README.md) | **Español**
 
+## [1.2.1] - 2026-12-28 (Solo Web App)
+
+> **Nota:** Esta es una actualización únicamente de la Web App. No requiere reflashear el firmware — recarga la Web App con `Ctrl + F5` para activar la caché PWA actualizada (`v18`).
+
+### Añadido
+- **Zoom y paneo interactivo en gráficas (`VNA` y `Filter S21`):**
+  - **Zoom por recuadro:** Arrastra (> 6 px) sobre las gráficas RF lineales para hacer zoom en un rango de frecuencia, manteniendo los clics cortos (≤ 6 px) estrictamente para fijar marcadores.
+  - **Zoom con rueda y paneo:** La rueda del ratón hace zoom centrado en la frecuencia del cursor sin desplazar la página; `Shift + arrastrar` (o arrastrar con clic derecho/central) desplaza la vista dentro de los límites del barrido.
+  - **Auto-Y y reinicio:** Ajuste automático del eje Y al rango de frecuencia visible, con doble clic o un botón compacto bilingüe `Reset Zoom` para restaurar el barrido completo.
+  - Compatibilidad total con el modo Demo sin conexión, trazas `Hold Ref`, tema `Daylight`, capturas PNG y grabación `REC`.
+- **Protección de tamaño de pantalla en Flash FW:** Se añadió un selector de hardware obligatorio (`2.8 in NanoVNA-SAA2` vs. `4.0 in Zeenko SAA-2N`) con validación de discrepancia en el nombre del archivo `.bin`, advertencia bilingüe (EN/ES) que exige confirmación explícita y un enlace directo a GitHub Releases.
+- **Pruebas automatizadas:** Se añadió `phase12_v121_zoom_guard.test.mjs` cubriendo el estado de zoom/paneo, la prevención de colisiones en cuadros flotantes dobles y la validación del guardia de Flash FW (10/10 suites de pruebas aprobadas; 228 claves i18n EN/ES verificadas).
+
+### Cambiado
+- **Cuadros flotantes dobles independientes (`PIN` + cursor en vivo):** Se desacoplaron los marcadores fijados del cursor en vivo en `CartesianChart`, `SmithChart` y `FilterChart`. Ambas lecturas flotantes completas (`PIN` y cursor en vivo) permanecen visibles de forma simultánea con prevención automática de colisiones para que nunca se solapen entre sí ni con la etiqueta de resonancia.
+- **Caché PWA:** Se actualizó la precaché del Service Worker a `saa2-dipstick-web-v18` (incluyendo `js/chart_zoom.js`).
+
 # SAA2-DipStick v1.2.0
 
 **Firmware bare-metal estilo DipStick para análisis de antenas y transmisión RF + Aplicación Web WebSerial offline para Zeenko NanoVNA-SAA2 (2.8") y Zeenko SAA-2N (4.0") — Artery AT32F403A**  
